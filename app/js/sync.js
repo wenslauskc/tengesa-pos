@@ -91,13 +91,22 @@ export function createSync({ getIds, onApplied, onStatus, onLocked }) {
   }
   const sumOf = (list, f) => Math.round(list.reduce((a, x) => a + (Number(x[f]) || 0), 0) * 1000) / 1000;
 
-  async function wipeForReset(epoch) {
-    await db.wipeAll();
+  // full = the owner restored a backup: drop staff & settings too, and take everything from the server.
+  async function wipeForReset(epoch, full = false) {
+    await db.wipeAll(full);
     await db.batch(['outbox'], (b) => b.clear('outbox'));
     await db.kvSet('syncEpoch', epoch);
     await db.kvSet('syncCursor', 0);
     await db.kvSet('syncInit', true);
-    await db.enqueueAll(); // share the staff & settings that were kept
+    if (!full) await db.enqueueAll(); // share the staff & settings that were kept
+  }
+
+  async function serverReset(full) {
+    const ids = await getIds();
+    const res = await fetch('/api/sync/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shopId: ids.shopId, deviceId: ids.deviceId, deviceKey: ids.deviceKey, full }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not reach the server');
+    return data.epoch;
   }
 
   async function request(body) {
@@ -132,7 +141,7 @@ export function createSync({ getIds, onApplied, onStatus, onLocked }) {
       const epoch = await db.kvGet('syncEpoch');
       if (epoch == null) await db.kvSet('syncEpoch', r.epoch);
       else if (epoch !== r.epoch) { // owner pressed "Start fresh" on another till
-        await wipeForReset(r.epoch);
+        await wipeForReset(r.epoch, r.full);
         wiped = true;
         continue;
       }
@@ -170,12 +179,18 @@ export function createSync({ getIds, onApplied, onStatus, onLocked }) {
     },
     // Owner's "Start fresh": wipe this shop on every till.
     async resetShop() {
-      const ids = await getIds();
-      const res = await fetch('/api/sync/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shopId: ids.shopId, deviceId: ids.deviceId, deviceKey: ids.deviceKey }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not reach the server');
-      await wipeForReset(data.epoch);
+      await wipeForReset(await serverReset(false));
     },
+    // Restore a backup on EVERY till: the server forgets the shop's data, this till loads the backup
+    // and sends it up, and the other tills clear themselves and download it.
+    async restoreShop(dump) {
+      const epoch = await serverReset(true);
+      await db.batch(['outbox'], (b) => b.clear('outbox'));
+      await db.importAll(dump); // replaces this till's data and queues all of it to send
+      await db.kvSet('syncEpoch', epoch);
+      await db.kvSet('syncInit', true);
+    },
+    async linked() { const ids = await getIds(); return !!(ids && ids.shopId && ids.deviceKey); },
     status,
   };
 }

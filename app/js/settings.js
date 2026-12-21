@@ -357,7 +357,7 @@ async function data(el) {
     </div>
     <div class="card">
       <h3>Restore</h3>
-      <p class="muted">Replace everything on this device with a backup file.</p>
+      <p class="muted">Load a backup file: products, stock, sales, customers, staff and settings. It replaces the data on every till of this shop.</p>
       <button class="btn" id="d-restore"><i data-i="upload"></i>Restore from file</button>
       <input type="file" id="d-file" accept=".json,application/json" hidden>
     </div>
@@ -381,8 +381,12 @@ async function data(el) {
     if (!f) return;
     try {
       const dump = JSON.parse(await f.text());
-      if (!(await confirmBox(`Restore backup from ${dump.exportedAt ? fmtDateTime(dump.exportedAt) : 'file'}? Everything on this device will be replaced.`, { danger: true, ok: 'Restore' }))) return;
-      await db.importAll(dump);
+      if (!dump || dump.app !== 'tengesa-pos' || !dump.data) throw new Error('This is not a Tengesa backup file.');
+      const linked = await sync.linked();
+      if (linked && !navigator.onLine) return toast('Connect to the internet so all your tills get the backup', 'err');
+      const n = (s) => (dump.data[s] || []).length;
+      if (!(await confirmBox(`Restore the backup from ${dump.exportedAt ? fmtDateTime(dump.exportedAt) : 'this file'}?\n\n${n('products')} products, ${n('sales')} sales, ${n('customers')} customers, ${n('users')} staff.\n\nEverything on ${linked ? 'ALL tills of this shop' : 'this device'} will be replaced.`, { danger: true, ok: 'Restore' }))) return;
+      if (linked) await sync.restoreShop(dump); else await db.importAll(dump);
       toast('Restored. Reloading…');
       setTimeout(() => location.reload(), 800);
     } catch (err) { toast(err.message || 'Could not read that file', 'err'); }

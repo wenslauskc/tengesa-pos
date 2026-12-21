@@ -23,8 +23,10 @@ export function createSync(dataDir) {
     CREATE INDEX IF NOT EXISTS ix_changes_seq ON changes (shop, seq);
     CREATE TABLE IF NOT EXISTS shops (shop TEXT PRIMARY KEY, seq INTEGER NOT NULL DEFAULT 0, epoch INTEGER NOT NULL DEFAULT 0);
   `);
+  // 'full' = the last reset was a restore from backup: tills drop their staff & settings too.
+  try { db.exec('ALTER TABLE shops ADD COLUMN full INTEGER NOT NULL DEFAULT 0'); } catch { /* already there */ }
   const q = {
-    shop: db.prepare('SELECT seq, epoch FROM shops WHERE shop = ?'),
+    shop: db.prepare('SELECT seq, epoch, full FROM shops WHERE shop = ?'),
     newShop: db.prepare('INSERT OR IGNORE INTO shops (shop) VALUES (?)'),
     bump: db.prepare('UPDATE shops SET seq = seq + 1 WHERE shop = ? RETURNING seq'),
     existing: db.prepare('SELECT updated FROM changes WHERE shop = ? AND store = ? AND id = ?'),
@@ -34,7 +36,7 @@ export function createSync(dataDir) {
     pull: db.prepare('SELECT store, id, seq, updated, device, deleted, data FROM changes WHERE shop = ? AND seq > ? ORDER BY seq LIMIT ?'),
     stats: db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM changes WHERE shop = ? AND deleted = 0'),
     wipe: db.prepare('DELETE FROM changes WHERE shop = ?'),
-    epoch: db.prepare('UPDATE shops SET epoch = epoch + 1 WHERE shop = ? RETURNING epoch'),
+    epoch: db.prepare('UPDATE shops SET epoch = epoch + 1, full = ? WHERE shop = ? RETURNING epoch'),
   };
 
   function meta(shop) {
@@ -73,16 +75,17 @@ export function createSync(dataDir) {
     const rows = q.pull.all(shop, Number(cursor) || 0, PAGE);
     return {
       epoch: m.epoch,
+      full: !!m.full,
       cursor: rows.length ? rows[rows.length - 1].seq : Math.min(Number(cursor) || 0, m.seq),
       more: rows.length === PAGE,
       changes: rows.map((r) => ({ s: r.store, id: r.id, u: r.updated, dev: r.device, d: r.deleted ? 1 : 0, v: r.deleted ? null : JSON.parse(r.data) })),
     };
   }
 
-  function reset(shop) {
+  function reset(shop, full = false) {
     meta(shop);
     q.wipe.run(shop);
-    return q.epoch.get(shop).epoch;
+    return q.epoch.get(full ? 1 : 0, shop).epoch;
   }
 
   function stats(shop) { return q.stats.get(shop); }

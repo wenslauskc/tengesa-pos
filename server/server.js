@@ -391,8 +391,8 @@ const api = {
     const b = await readJson(req);
     const shop = deviceAuth(b);
     if (!shop) return [401, { error: 'Not allowed.' }];
-    const epoch = sync.reset(shop.id);
-    console.log(`[sync] ${shop.name} reset its data (epoch ${epoch})`);
+    const epoch = sync.reset(shop.id, !!b.full);
+    console.log(`[sync] ${shop.name} ${b.full ? 'restored a backup' : 'reset its data'} (epoch ${epoch})`);
     return { ok: true, epoch };
   },
 

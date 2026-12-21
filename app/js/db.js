@@ -181,12 +181,14 @@ export async function importAll(dump) {
   await kvSet('syncCursor', 0); // re-read the shop's data; newer edits from other tills win
   await enqueueAll();           // and share the restored records
 }
-export async function wipeAll() {
+export async function wipeAll(everything = false) {
   const d = await open();
+  const kvKeys = everything ? await all('kv') : [];
   await new Promise((resolve, reject) => {
     const t = d.transaction(STORES, 'readwrite');
     for (const s of STORES) {
-      if (s === 'kv' || s === 'users') continue; // staff PINs and settings are kept
+      if (s === 'kv') { for (const row of kvKeys) if (!LOCAL_KV.includes(row.k)) t.objectStore('kv').delete(row.k); continue; }
+      if (s === 'users' && !everything) continue; // "Start fresh" keeps staff PINs and settings
       t.objectStore(s).clear();
     }
     t.oncomplete = resolve;
