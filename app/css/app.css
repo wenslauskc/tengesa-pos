@@ -525,3 +525,14 @@ input[type=number] { -moz-appearance: textfield; }
 @media (max-width: 900px) { .toast { font-size: .92rem; padding: .7rem 1rem; max-width: min(92vw, 420px); } #btn-custom { min-width: 50px; padding: 0 .8rem; } }
 .page-hint { margin: 0; color: var(--muted); font-size: 1rem; max-width: 640px; }
 .confirm-msg { white-space: pre-line; }
+
+/* ---------- sidebar show / hide ---------- */
+.shell { transition: grid-template-columns .3s var(--ease); }
+.side { transition: transform .3s var(--ease), opacity .2s; }
+.shell.side-closed { grid-template-columns: 0 minmax(0, 1fr); }
+.shell.side-closed .side { transform: translateX(-100%); opacity: 0; pointer-events: none; overflow: hidden; border: 0; padding-left: 0; padding-right: 0; }
+.shell.side-closed .top .logo { display: grid; }
+.side-toggle { display: grid; place-items: center; width: 42px; height: 42px; margin-left: -.4rem; border-radius: 12px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; flex: none; transition: background .15s; }
+.side-toggle:hover { background: #e9edf3; }
+.side-toggle .ico { width: 22px; height: 22px; }
+@media (max-width: 900px) { .side-toggle { display: none; } }

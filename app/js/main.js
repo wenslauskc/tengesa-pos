@@ -361,9 +361,10 @@ function renderShell() {
   const items = navItems();
   const office = isBackOffice();
   const mobileMain = items.slice(0, 4);
-  app.innerHTML = `<div class="shell">
+  const sideClosed = localStorage.getItem('tengesa-side') === 'closed';
+  app.innerHTML = `<div class="shell${sideClosed ? ' side-closed' : ''}">
     <header class="top">
-      <div class="brand"><span class="logo">T</span><h1 class="page-title" id="page-title"></h1></div>
+      <div class="brand"><button class="side-toggle" id="side-toggle" title="Show or hide the menu (Ctrl+B)" aria-label="Show or hide the menu"><i data-i="${sideClosed ? 'panel-left' : 'panel-left-close'}"></i></button><span class="logo">T</span><h1 class="page-title" id="page-title"></h1></div>
       <div class="top-right">
         <span id="sync" class="sync-badge"></span>
         <span id="net" class="net"></span>
@@ -383,6 +384,7 @@ function renderShell() {
   $('#user-btn', app).onclick = userMenu;
   $('#side-user', app).onclick = userMenu;
   $('#side-lock', app).onclick = lockTill;
+  $('#side-toggle', app).onclick = toggleSide;
   $('#sub-chip', app).onclick = () => { if (S.user.role === 'owner') { location.hash = '#settings'; renderSettings($('#main'), 'subscription'); } };
   const more = $('#more-btn', app);
   if (more) more.onclick = (e) => {
@@ -481,6 +483,17 @@ function help() {
       <li>Download a backup every week (Settings → Backup & Data).</li></ul>
     </div>`, { wide: true });
 }
+
+// Show / hide the sidebar menu (desktop). The choice is remembered on this device.
+function toggleSide() {
+  const shell = $('.shell', app);
+  if (!shell) return;
+  const closed = shell.classList.toggle('side-closed');
+  localStorage.setItem('tengesa-side', closed ? 'closed' : 'open');
+  const b = $('#side-toggle', app);
+  if (b) b.innerHTML = `<i data-i="${closed ? 'panel-left' : 'panel-left-close'}"></i>`;
+}
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && $('#side-toggle')) { e.preventDefault(); toggleSide(); } });
 
 export function lockTill() {
   S.user = null;
