@@ -4,6 +4,8 @@
 #
 #   On an internet server, with HTTPS:   sudo bash install-server.sh pos.yourdomain.co.zw
 #   On this computer only (localhost):   sudo bash install-server.sh local
+#   On a SHOP's computer (localhost), with licences, payments and the kill switch on YOUR server:
+#                                        sudo bash install-server.sh shop https://pos.yourdomain.co.zw
 #
 set -euo pipefail
 DOMAIN="${1:-}"
@@ -12,7 +14,13 @@ APP=/opt/tengesa-pos
 DATA=/var/lib/tengesa
 [ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
 [ -n "$DOMAIN" ] || { echo "Usage: sudo bash install-server.sh pos.yourdomain.co.zw   (or: local)"; exit 1; }
-LOCAL=0; [ "$DOMAIN" = local ] || [ "$DOMAIN" = localhost ] && LOCAL=1
+LOCAL=0; SHOP=0; CENTRAL=""
+[ "$DOMAIN" = local ] || [ "$DOMAIN" = localhost ] && LOCAL=1
+if [ "$DOMAIN" = shop ]; then
+  SHOP=1; LOCAL=1; CENTRAL="${2:-}"; CENTRAL="${CENTRAL%/}"
+  [[ "$CENTRAL" =~ ^https?:// ]] || { echo "Usage: sudo bash install-server.sh shop https://your-central-server"; exit 1; }
+  curl -fsS -m 15 "$CENTRAL/api/info" >/dev/null || echo "WARNING: can't reach $CENTRAL right now. The till needs it once to start its trial."
+fi
 if [ "$LOCAL" = 1 ]; then URL=http://localhost:8080; HOSTLINE=HOST=127.0.0.1; else URL=https://$DOMAIN; HOSTLINE=; fi
 if [ "$LOCAL" = 1 ] && grep -q ':8080 ' <<<"$(ss -ltn 2>/dev/null)"; then
   echo "Something is already using port 8080 (probably Tengesa started by hand). Stop it with Ctrl+C in its window, then run this again."; exit 1
@@ -41,7 +49,16 @@ mkdir -p "$DATA"; chown tengesa:tengesa "$DATA"; chmod 700 "$DATA"
 if [ -d "$APP/.git" ]; then git -C "$APP" pull --ff-only; else git clone "$REPO" "$APP"; fi
 git config --global --add safe.directory "$APP"
 
-if [ ! -f "$APP/server/.env" ]; then
+if [ "$SHOP" = 1 ]; then
+  cat > "$APP/server/.env" <<ENV
+# Shop computer: the till runs here; licences, payments and sync go to the central server.
+CENTRAL_SERVER=$CENTRAL
+PORT=8080
+HOST=127.0.0.1
+DATA_DIR=$DATA
+ENV
+  chmod 640 "$APP/server/.env"; chown root:tengesa "$APP/server/.env"
+elif [ ! -f "$APP/server/.env" ]; then
   cat > "$APP/server/.env" <<ENV
 PORT=8080
 DATA_DIR=$DATA
@@ -56,6 +73,7 @@ ENV
 fi
 
 echo "==> Server service"
+ENTRY=server.js; [ "$SHOP" = 1 ] && ENTRY=shop.js
 cat > /etc/systemd/system/tengesa.service <<UNIT
 [Unit]
 Description=Tengesa POS server
@@ -63,7 +81,7 @@ After=network.target
 
 [Service]
 WorkingDirectory=$APP/server
-ExecStart=/usr/bin/node server.js
+ExecStart=/usr/bin/node $ENTRY
 Restart=always
 User=tengesa
 Environment=NODE_ENV=production
@@ -111,7 +129,8 @@ fi
 systemctl daemon-reload
 systemctl enable --now tengesa tengesa-update.timer
 [ "$LOCAL" = 0 ] && systemctl restart caddy
-for _ in $(seq 1 20); do [ -f "$DATA/admin-password.txt" ] && break; sleep 1; done
+for _ in $(seq 1 20); do { [ "$SHOP" = 1 ] || [ -f "$DATA/admin-password.txt" ]; } && break; sleep 1; done
+sleep 1
 if ! systemctl is-active --quiet tengesa; then echo "The server did not start. See: journalctl -u tengesa -n 50"; exit 1; fi
 if [ "$LOCAL" = 0 ]; then
 IP=$(curl -fsS -4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
@@ -122,7 +141,12 @@ if [ "$DNS" != "$IP" ]; then
   echo "      Fix the domain's A record. HTTPS switches on by itself once it points here (can take up to an hour)."
 fi
 fi
-echo "Done. Open $URL (the till) and $URL/admin (you)."
-if [ -f "$DATA/admin-password.txt" ]; then echo "Admin password: $(cat "$DATA/admin-password.txt")"; fi
+if [ "$SHOP" = 1 ]; then
+  echo "Done. The shop opens $URL in Chrome (then menu > Install)."
+  echo "Licences, payments and the kill switch are on $CENTRAL/admin (your admin page)."
+else
+  echo "Done. Open $URL (the till) and $URL/admin (you)."
+fi
+if [ "$SHOP" = 0 ] && [ -f "$DATA/admin-password.txt" ]; then echo "Admin password: $(cat "$DATA/admin-password.txt")"; fi
 echo "Updates: push to GitHub main. The server picks it up within 5 minutes; tills update themselves."
 echo "See update history:  journalctl -u tengesa-update -n 50"

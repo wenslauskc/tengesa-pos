@@ -102,14 +102,21 @@ sudo bash install-server.sh pos.yourbusiness.co.zw
 
 This installs Node.js 22 and Caddy (automatic HTTPS), puts the code in `/opt/tengesa-pos` and the data in `/var/lib/tengesa`, starts the server, and switches on **automatic updates**. At the end it prints your admin password.
 
-### Or: run it on one computer only (localhost), still with auto-updates
+### Shops running it on their own computer (localhost)
+You run **one central server** (above). It holds the licences, payments, the kill switch, your admin page, and the backup of every shop's data. Each shop runs the till on its own Ubuntu computer and points it at your server:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wenslauskc/tengesa-pos/main/deploy/install-server.sh -o install-server.sh
-sudo bash install-server.sh local
+sudo bash install-server.sh shop https://pos.yourbusiness.co.zw
 ```
-The till is at `http://localhost:8080` and the admin at `http://localhost:8080/admin`. It starts when the computer starts, and it updates itself from GitHub whenever the computer has internet. Two limits:
-- **Only that computer can use it.** Phones and other tills can't connect over Wi-Fi, because offline mode and the licence checks need https or localhost.
-- **The kill switch belongs to whoever runs the server.** If a shop runs its own copy, the admin page (and the kill switch) is on the shop's computer, not yours. To control payments, shops must connect to a server you run.
+
+- The shop opens `http://localhost:8080` in Chrome and installs it. It starts with the computer.
+- The shop computer has **no admin page and no licence keys**. Licence checks, payments and sync all go to your server, so **you keep the kill switch**.
+- With no internet the shop keeps selling (within the offline allowance you set in Admin), and everything syncs when it's back.
+- It updates itself from GitHub every 5 minutes when online, the same as your server.
+- Only that computer can use it. Phones and other tills can't connect to it over Wi-Fi. They open your central https link instead, and all of them sync together.
+
+`sudo bash install-server.sh local` runs a complete server (with its own admin) on one computer. Use it only for testing or for your own shop: whoever runs it controls its kill switch.
 
 ## Updates: push once, every shop updates itself
 Shops never install anything and nobody visits them. There is one server (yours) and every till loads the app from it.
@@ -180,6 +187,7 @@ server/
   lib/paynow.js      Paynow integration
   lib/sync.js        sync store (SQLite)
   admin/index.html   your admin dashboard
+  shop.js            shop-computer server: serves the till, forwards to your central server
   test/              automated tests
 deploy/
   install-server.sh  one-time Ubuntu server setup (HTTPS + auto-updates)
