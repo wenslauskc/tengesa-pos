@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme, isBackOffice } from './state.js';
 import { renderHome } from './home.js';
+import { startIcons } from './icons.js';
 import { nextCode } from './codes.js';
 import { $, $$, esc, uid, toast, modal, startOfDay, DAY, whatsappLink, fmtDate } from './util.js';
 import { createLicense, LOCK_TEXT } from './license.js';
@@ -15,16 +16,16 @@ import { renderSettings, setLicense, setSync, editUser, hashPin, payFlow, vouche
 
 const app = document.getElementById('app');
 const NAV = [
-  { id: 'home', label: 'Home', icon: '🏠', perm: 'reports', group: 'top', render: renderHome },
-  { id: 'sell', label: 'Sell', icon: '🛒', perm: 'sell', group: 'till', render: renderSell },
-  { id: 'sales', label: 'Sales', icon: '🧾', perm: 'sell', group: 'till', render: renderSales },
-  { id: 'customers', label: 'Customers', icon: '👥', perm: 'customers', group: 'till', render: renderCustomers },
-  { id: 'cashup', label: 'Cash-up', icon: '💰', perm: 'cashup', group: 'till', render: renderCashup },
-  { id: 'products', label: 'Products', icon: '📦', perm: 'products', group: 'office', render: renderProducts },
-  { id: 'stock', label: 'Stock', icon: '🏬', perm: 'stock', group: 'office', render: renderStock },
-  { id: 'expenses', label: 'Expenses', icon: '💸', perm: 'expenses', group: 'office', render: renderExpenses },
-  { id: 'reports', label: 'Reports', icon: '📊', perm: 'reports', group: 'office', render: renderReports },
-  { id: 'settings', label: 'Settings', icon: '⚙️', perm: 'settings', group: 'office', render: renderSettings },
+  { id: 'home', label: 'Home', icon: '<i data-i="house"></i>', perm: 'reports', group: 'top', render: renderHome },
+  { id: 'sell', label: 'Sell', icon: '<i data-i="shopping-cart"></i>', perm: 'sell', group: 'till', render: renderSell },
+  { id: 'sales', label: 'Sales', icon: '<i data-i="receipt"></i>', perm: 'sell', group: 'till', render: renderSales },
+  { id: 'customers', label: 'Customers', icon: '<i data-i="users"></i>', perm: 'customers', group: 'till', render: renderCustomers },
+  { id: 'cashup', label: 'Cash-up', icon: '<i data-i="hand-coins"></i>', perm: 'cashup', group: 'till', render: renderCashup },
+  { id: 'products', label: 'Products', icon: '<i data-i="package"></i>', perm: 'products', group: 'office', render: renderProducts },
+  { id: 'stock', label: 'Stock', icon: '<i data-i="warehouse"></i>', perm: 'stock', group: 'office', render: renderStock },
+  { id: 'expenses', label: 'Expenses', icon: '<i data-i="wallet"></i>', perm: 'expenses', group: 'office', render: renderExpenses },
+  { id: 'reports', label: 'Reports', icon: '<i data-i="chart-column"></i>', perm: 'reports', group: 'office', render: renderReports },
+  { id: 'settings', label: 'Settings', icon: '<i data-i="settings"></i>', perm: 'settings', group: 'office', render: renderSettings },
 ];
 const GROUP_TITLE = { till: 'Till', office: 'Back office' };
 
@@ -64,7 +65,7 @@ function syncBadge() {
   if (!online) { el.textContent = st.pending ? `${st.pending} waiting` : ''; el.className = 'sync-badge wait'; el.title = 'Offline: changes are saved and will sync when internet returns'; return; }
   if (st.error) { el.textContent = 'Sync problem'; el.className = 'sync-badge bad'; el.title = st.error; return; }
   if (st.pending) { el.textContent = `Syncing ${st.pending}…`; el.className = 'sync-badge wait'; el.title = 'Sending changes to your other tills'; return; }
-  el.textContent = st.lastSync ? '☁ Synced' : ''; el.className = 'sync-badge ok';
+  el.innerHTML = st.lastSync ? '<i data-i="cloud"></i>Synced' : ''; el.className = 'sync-badge ok';
   el.title = st.lastSync ? `All tills up to date (last sync ${new Date(st.lastSync).toLocaleTimeString()})` : '';
 }
 let routeKey = '';
@@ -103,14 +104,14 @@ function renderSetup() {
         <h1>Tengesa POS</h1>
         <p class="lead">The simple till for every Zimbabwean business. Sell, track stock, manage debts and see your profit — even with no internet.</p>
         <ul class="ticks"><li>USD, ZiG & Rand, EcoCash, swipe — all in one sale</li><li>Works offline on your phone, tablet or laptop</li><li>Receipts on WhatsApp or a thermal printer</li><li>Know your profit every day</li></ul>
-        <button class="btn primary big block" data-go="2">Start free trial →</button>
+        <button class="btn primary big block" data-go="2">Start free trial <i data-i="arrow-right"></i></button>
         <div class="or">already registered?</div>
         <div class="btn-row center"><button class="btn" id="w-link">Link to my shop</button><button class="btn" id="w-offline">Paste license from support</button></div>
         <p class="muted small center">This device: <b>${esc(lic.state.deviceId || '')}</b></p>`;
     } else if (st.step === 2) {
       body = `<h2>What kind of business?</h2>
         <div class="type-grid">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<button class="type ${k === st.type ? 'on' : ''}" data-type="${k}"><span>${v.icon}</span>${esc(v.label)}</button>`).join('')}</div>
-        <div class="btn-row"><button class="btn" data-go="1">← Back</button><span class="spacer"></span><button class="btn primary big" data-go="3">Next →</button></div>`;
+        <div class="btn-row"><button class="btn" data-go="1"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" data-go="3">Next <i data-i="arrow-right"></i></button></div>`;
     } else if (st.step === 3) {
       body = `<h2>Your business</h2>
         <form class="form" id="w-biz">
@@ -120,7 +121,7 @@ function renderSetup() {
           <div class="row"><label class="grow">Town / City<input class="input" name="city" value="${esc(st.city || '')}" placeholder="e.g. Gweru"></label>
           <label class="grow">Email (optional)<input class="input" name="email" type="email" value="${esc(st.email || '')}"></label></div>
         </form>
-        <div class="btn-row"><button class="btn" data-go="2">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-next3">Next →</button></div>`;
+        <div class="btn-row"><button class="btn" data-go="2"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" id="w-next3">Next <i data-i="arrow-right"></i></button></div>`;
     } else if (st.step === 4) {
       body = `<h2>Money & colours</h2>
         <form class="form" id="w-money">
@@ -131,7 +132,7 @@ function renderSetup() {
           <div class="swatches">${Object.entries(THEMES).map(([k, t]) => `<button type="button" class="swatch ${k === st.theme ? 'on' : ''}" data-theme-pick="${k}" title="${t.label}" style="background:linear-gradient(135deg, ${t.side} 50%, ${t.brand} 50%)"></button>`).join('')}</div>
           <label class="check"><input type="checkbox" name="samples" ${st.samples ? 'checked' : ''}> Add example products for a ${esc(BUSINESS_TYPES[st.type].label)} (you can edit or delete them)</label>
         </form>
-        <div class="btn-row"><button class="btn" data-go="3">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-next4">Next →</button></div>`;
+        <div class="btn-row"><button class="btn" data-go="3"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" id="w-next4">Next <i data-i="arrow-right"></i></button></div>`;
     } else if (st.step === 5) {
       body = `<h2>Create your owner PIN</h2>
         <form class="form" id="w-pin">
@@ -141,7 +142,7 @@ function renderSetup() {
           <p class="muted small">Starting your ${'14'}-day free trial needs internet once. After that the till works offline.</p>
           <div id="w-err"></div>
         </form>
-        <div class="btn-row"><button class="btn" data-go="4">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-finish">Start my free trial ✔</button></div>`;
+        <div class="btn-row"><button class="btn" data-go="4"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" id="w-finish">Start my free trial <i data-i="check"></i></button></div>`;
     }
     app.innerHTML = `<div class="setup"><div class="setup-card">${st.step > 1 ? `<div class="steps">${[2, 3, 4, 5].map((n) => `<i class="${n <= st.step ? 'on' : ''}"></i>`).join('')}</div>` : ''}${body}</div></div>`;
     $$('[data-go]', app).forEach((b) => b.onclick = () => { st.step = Number(b.dataset.go); draw(); });
@@ -178,7 +179,7 @@ function renderSetup() {
       try {
         await lic.register({ businessName: st.bizName, ownerName: st.ownerName, phone: st.phone, city: st.city, email: st.email, businessType: st.type, deviceName: 'Main till' });
       } catch (e) {
-        fin.disabled = false; fin.textContent = 'Start my free trial ✔';
+        fin.disabled = false; fin.innerHTML = 'Start my free trial <i data-i="check"></i>';
         $('#w-err', app).innerHTML = `<div class="warn-box">${navigator.onLine ? esc(e.message) : 'No internet. Connect to WiFi or mobile data once to start your trial, then you can work offline.'}</div>`;
         return;
       }
@@ -274,15 +275,15 @@ function renderLock() {
   const sup = L.info?.support || {};
   const title = { trial_ended: 'Free trial ended', expired: 'Subscription expired', suspended: 'Account suspended', device_revoked: 'Device removed', clock: 'Check date & time', checkin_needed: 'Connect to the internet' }[r] || 'Till locked';
   app.innerHTML = `<div class="setup lock"><div class="setup-card">
-    <div class="hero-logo lockicon">🔒</div>
+    <div class="hero-logo lockicon"><i data-i="lock"></i></div>
     <h2>${esc(title)}</h2>
     <p class="lead">${esc(L.message || LOCK_TEXT[r] || 'This till is locked.')}</p>
     <p class="muted small">Your sales, stock and customers are safe on this device and will be there when you continue.</p>
-    ${canPay ? `<button class="btn primary big block" id="l-pay">💳 Pay with EcoCash / OneMoney / Card</button>
-      <div class="btn-row center"><button class="btn" id="l-voucher">🎟 Voucher code</button><button class="btn" id="l-lic">Paste license</button></div>` : ''}
-    <div class="btn-row center"><button class="btn" id="l-retry">↻ Check again</button><button class="btn" id="l-backup">⬇ Download my data</button></div>
+    ${canPay ? `<button class="btn primary big block" id="l-pay"><i data-i="credit-card"></i>Pay with EcoCash / OneMoney / Card</button>
+      <div class="btn-row center"><button class="btn" id="l-voucher"><i data-i="ticket"></i>Voucher code</button><button class="btn" id="l-lic">Paste license</button></div>` : ''}
+    <div class="btn-row center"><button class="btn" id="l-retry"><i data-i="refresh-cw"></i>Check again</button><button class="btn" id="l-backup"><i data-i="download"></i>Download my data</button></div>
     ${sup.phone ? `<a class="btn wa block" target="_blank" href="${whatsappLink(sup.phone, `Hi, my Tengesa POS is locked (${r}). Shop ID ${L.shopId}, device ${L.deviceId}.`)}">WhatsApp ${esc(sup.name || 'support')} · ${esc(sup.phone)}</a>` : ''}
-    <p class="muted small center">Shop ID ${esc(L.shopId || '—')} · Device ${esc(L.deviceId || '—')} · ${navigator.onLine ? '🟢 online' : '🔴 offline'}</p>
+    <p class="muted small center">Shop ID ${esc(L.shopId || '—')} · Device ${esc(L.deviceId || '—')} · <b class="dot ${navigator.onLine ? 'on' : 'off'}"></b>${navigator.onLine ? 'online' : 'offline'}</p>
   </div></div>`;
   const pay = $('#l-pay', app);
   if (pay) pay.onclick = () => payFlow(() => lic.checkin(usage));
@@ -310,7 +311,7 @@ function renderLogin(selectedId) {
     ${!sel ? `<p class="muted center">Who is working?</p><div class="user-grid">${users.map((u) => `<button class="user-tile" data-u="${u.id}"><span class="avatar big role-${u.role}">${esc(u.name[0] || '?')}</span>${esc(u.name)}<small>${ROLES[u.role]}</small></button>`).join('')}</div>`
     : `<div class="who"><span class="avatar big role-${sel.role}">${esc(sel.name[0])}</span><span class="who-name"><b>${esc(sel.name)}</b><small class="muted">${ROLES[sel.role]} · ${isBackOffice(sel) ? 'Back office' : 'Till'}</small></span>${users.length > 1 ? '<button class="btn ghost small" id="l-switch">Change</button>' : ''}</div>
        <div class="pin-dots" id="dots">${'<i></i>'.repeat(4)}</div>
-       <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}</div>
+       <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button data-k="${k}" ${k === '⌫' ? 'aria-label="Delete"' : ''}>${k === '⌫' ? '<i data-i="delete"></i>' : k === 'C' ? 'Clear' : k}</button>`).join('')}</div>
        <button class="btn primary big block" id="l-ok">Open till</button>`}
   </div></div>`;
   const clock = () => { const c = $('#l-clock', app); if (!c) return clearInterval(clockTimer); c.textContent = new Date().toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
@@ -361,7 +362,7 @@ function renderShell() {
   const mobileMain = items.slice(0, 4);
   app.innerHTML = `<div class="shell">
     <header class="top">
-      <div class="brand"><span class="logo">T</span><span class="biz">${esc(S.settings.bizName)}</span></div>
+      <div class="brand"><span class="logo">T</span><h1 class="page-title" id="page-title"></h1></div>
       <div class="top-right">
         <span id="sync" class="sync-badge"></span>
         <span id="net" class="net"></span>
@@ -370,13 +371,13 @@ function renderShell() {
       </div>
     </header>
     <div id="banners"></div>
-    <nav class="side"><div class="side-brand"><span class="logo">T</span><span>Tengesa POS<small>${office ? 'Back office' : 'Till'}</small></span></div>
+    <nav class="side"><div class="side-brand"><span class="logo">T</span><span class="side-name"><b class="biz">${esc(S.settings.bizName)}</b><small>Tengesa POS</small></span></div>
       ${['top', 'till', 'office'].map((g) => { const its = items.filter((n) => n.group === g); return its.length ? `${office && GROUP_TITLE[g] ? `<div class="side-sec">${GROUP_TITLE[g]}</div>` : ''}${its.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}` : ''; }).join('')}
-      <div class="side-foot"><button class="side-user" id="side-user"><span class="avatar role-${S.user.role}">${esc(S.user.name[0])}</span><span><b>${esc(S.user.name)}</b><small>${ROLES[S.user.role]}</small></span></button><button class="side-lock" id="side-lock" title="Lock till / switch user">🔒</button></div>
+      <div class="side-foot"><button class="side-user" id="side-user"><span class="avatar role-${S.user.role}">${esc(S.user.name[0])}</span><span><b>${esc(S.user.name)}</b><small>${ROLES[S.user.role]}</small></span></button><button class="side-lock" id="side-lock" title="Lock till / switch user"><i data-i="lock"></i></button></div>
     </nav>
     <main id="main"></main>
     <nav class="bottom">${mobileMain.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}
-      ${items.length > 4 ? '<a href="#" id="more-btn"><span>☰</span>More</a>' : ''}</nav>
+      ${items.length > 4 ? '<a href="#" id="more-btn"><span><i data-i="menu"></i></span>More</a>' : ''}</nav>
   </div>`;
   $('#user-btn', app).onclick = userMenu;
   $('#side-user', app).onclick = userMenu;
@@ -398,7 +399,9 @@ function navigate(id, keepScroll = false) {
   S.view = item.id;
   $$('[data-nav]', app).forEach((a) => a.classList.toggle('on', a.dataset.nav === item.id));
   const main = $('#main', app);
-  main.className = 'view-' + item.id;
+  const pt = $('#page-title', app);
+  if (pt) pt.textContent = item.id === 'home' ? S.settings.bizName : item.label;
+  main.className = 'view-' + item.id + (keepScroll ? '' : ' enter');
   const y = main.scrollTop;
   item.render(main);
   main.scrollTop = keepScroll ? y : 0;
@@ -428,11 +431,11 @@ async function updateTopbar() {
   if (c && c.exp - Date.now() < 2 * DAY && c.pu > Date.now() + 2 * DAY && !online) {
     b.push('<div class="banner">Connect to the internet soon so the till can confirm your subscription.</div>');
   }
-  if (L.info?.broadcast) b.push(`<div class="banner info">📢 ${esc(L.info.broadcast)}</div>`);
+  if (L.info?.broadcast) b.push(`<div class="banner info"><i data-i="megaphone"></i>${esc(L.info.broadcast)}</div>`);
   if (S.user.role === 'owner') {
     const last = await db.kvGet('lastBackup');
     const firstSale = await db.kvGet('seq');
-    if (firstSale > 20 && (!last || Date.now() - last > 7 * DAY)) b.push('<div class="banner">💾 You have not backed up your data this week. <button class="btn small" id="bn-backup">Back up now</button></div>');
+    if (firstSale > 20 && (!last || Date.now() - last > 7 * DAY)) b.push('<div class="banner"><i data-i="save"></i>You have not backed up your data this week. <button class="btn small" id="bn-backup">Back up now</button></div>');
   }
   const bn = $('#banners', app);
   bn.innerHTML = b.join('');
@@ -445,11 +448,11 @@ async function updateTopbar() {
 function userMenu() {
   const m = modal(`<div class="modal-head"><h3>${esc(S.user.name)} <span class="muted small">${ROLES[S.user.role]}</span></h3></div>
     <div class="modal-body list">
-      <button class="list-row pick" data-a="lock">🔒 Lock till / switch user</button>
-      <button class="list-row pick" data-a="pin">🔑 Change my PIN</button>
-      ${S.user.role === 'owner' ? '<button class="list-row pick" data-a="sub">💳 Subscription</button>' : ''}
-      <button class="list-row pick" data-a="install" ${window.__installPrompt ? '' : 'hidden'}>📲 Install app on this device</button>
-      <button class="list-row pick" data-a="help">❓ Help & shortcuts</button>
+      <button class="list-row pick" data-a="lock"><i data-i="lock"></i>Lock till / switch user</button>
+      <button class="list-row pick" data-a="pin"><i data-i="key-round"></i>Change my PIN</button>
+      ${S.user.role === 'owner' ? '<button class="list-row pick" data-a="sub"><i data-i="credit-card"></i>Subscription</button>' : ''}
+      <button class="list-row pick" data-a="install" ${window.__installPrompt ? '' : 'hidden'}><i data-i="smartphone"></i>Install app on this device</button>
+      <button class="list-row pick" data-a="help"><i data-i="circle-help"></i>Help & shortcuts</button>
     </div>`);
   $$('[data-a]', m.el).forEach((b) => b.onclick = async () => {
     m.close();
@@ -463,12 +466,12 @@ function userMenu() {
 }
 
 function help() {
-  modal(`<div class="modal-head"><h3>Quick help</h3><button class="btn ghost" data-close>✕</button></div>
+  modal(`<div class="modal-head"><h3>Quick help</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <div class="modal-body help">
       <h4>Selling</h4><ul><li>Tap products or scan barcodes — a USB/Bluetooth scanner works anywhere on the Sell screen.</li>
       <li>Press <kbd>F2</kbd> to take payment. Tap a cart line to change quantity, price or discount.</li>
       <li>Type a product code and press Enter to add it. Type <kbd>3*BAK-001</kbd> to add three.</li>
-      <li>See 🔐? A manager or the owner approves that with their PIN.</li>
+      <li>See <i data-i="lock-keyhole"></i>? A manager or the owner approves that with their PIN.</li>
       <li>A customer can pay part in USD cash, part in ZiG and part EcoCash — add each payment in the payment screen.</li>
       <li>No coins for change? Tick “Keep change as store credit” and it is saved on the customer’s account.</li></ul>
       <h4>Credit book</h4><ul><li>Choose “On account” to sell on credit. Record payments under Customers. Send reminders on WhatsApp.</li></ul>
@@ -496,6 +499,7 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); wind
 // ------------------------------------------------------------------ BOOT
 (async function boot() {
   try {
+    startIcons();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await loadAll();

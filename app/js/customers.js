@@ -13,7 +13,7 @@ export function renderCustomers(el) {
   const totalOwed = owing.reduce((a, c) => a + c.balance, 0);
   const totalCredit = S.customers.filter((c) => c.balance < 0).reduce((a, c) => a - c.balance, 0);
   el.innerHTML = `
-    <div class="page-head"><h2>Customers & Credit Book</h2>
+    <div class="page-head"><p class="page-hint">Your customers, who owes you money and how much.</p>
       <div class="actions"><button class="btn primary" id="c-add">+ New customer</button></div></div>
     <div class="cards">
       <div class="card stat"><div class="muted">Customers</div><div class="stat-v">${S.customers.length}</div></div>
@@ -21,7 +21,7 @@ export function renderCustomers(el) {
       <div class="card stat"><div class="muted">Store credit you hold</div><div class="stat-v">${money(totalCredit)}</div></div>
     </div>
     <div class="toolbar">
-      <input class="input search" id="c-q" placeholder="🔍 Search name or phone" value="${esc(q)}">
+      <input class="input search" id="c-q" placeholder="Search name or phone" value="${esc(q)}">
       <div class="seg">${[['all', 'All'], ['owing', 'Owing'], ['credit', 'Has credit']].map(([k, v]) => `<button class="${filter === k ? 'on' : ''}" data-f="${k}">${v}</button>`).join('')}</div>
     </div>
     <div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Phone</th><th class="r">Balance</th><th></th></tr></thead><tbody id="c-rows"></tbody></table></div>`;
@@ -89,7 +89,7 @@ export function pickCustomer(currentId) {
     let result;
     const m = modal(`<div class="modal-head"><h3>Choose customer</h3></div>
       <div class="modal-body">
-        <div class="row"><input class="input grow" id="pc-q" placeholder="🔍 Name or phone" autofocus><button class="btn primary" id="pc-new">+ New</button></div>
+        <div class="row"><input class="input grow" id="pc-q" placeholder="Name or phone" autofocus><button class="btn primary" id="pc-new">+ New</button></div>
         <div class="list pick-list" id="pc-list"></div>
       </div>
       <div class="modal-foot">${currentId ? '<button class="btn" id="pc-walkin">Walk-in (no customer)</button>' : ''}<span class="spacer"></span><button class="btn" data-close>Cancel</button></div>`,
@@ -122,7 +122,7 @@ export async function customerDetail(id) {
   const txs = (await db.byIndex('custTx', 'customerId', id)).sort((a, b) => b.ts - a.ts);
   const sales = (await db.all('sales')).filter((s) => s.customerId === id).sort((a, b) => b.ts - a.ts);
   const spent = sales.filter((s) => s.status === 'done').reduce((a, s) => a + s.total, 0);
-  const m = modal(`<div class="modal-head"><h3>${esc(c.name)}</h3><button class="btn ghost" data-close>✕</button></div>
+  const m = modal(`<div class="modal-head"><h3>${esc(c.name)}</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <div class="modal-body">
       <div class="cards">
         <div class="card stat ${c.balance > 0 ? 'warn' : ''}"><div class="muted">Balance</div><div class="stat-v">${c.balance > 0 ? 'Owes ' + money(c.balance) : c.balance < 0 ? 'Credit ' + money(-c.balance) : money(0)}</div>${c.limit ? `<div class="muted small">Limit ${money(c.limit)}</div>` : ''}</div>
@@ -130,10 +130,10 @@ export async function customerDetail(id) {
       </div>
       <div class="muted">${esc(c.phone || 'No phone')} ${c.notes ? '· ' + esc(c.notes) : ''}</div>
       <div class="btn-row">
-        <button class="btn primary" data-pay>💵 Receive payment</button>
+        <button class="btn primary" data-pay><i data-i="banknote"></i>Receive payment</button>
         <button class="btn" data-adj>± Adjust balance</button>
         ${c.phone ? `<a class="btn wa" target="_blank" href="${c.balance > 0 ? reminderLink(c) : whatsappLink(c.phone, `Hello ${c.name}, `)}">WhatsApp</a>` : ''}
-        <button class="btn" data-edit>✎ Edit</button>
+        <button class="btn" data-edit><i data-i="pencil"></i>Edit</button>
         ${can('customers') && !c.balance ? '<button class="btn danger-ghost" data-del>Delete</button>' : ''}
       </div>
       <h4>Account history</h4>

@@ -94,11 +94,11 @@ export function printLabels(preselect = null, { onCodes } = {}) {
   const sel = new Map(); // productId -> copies
   (preselect || []).forEach((p) => sel.set(p.id, 1));
   let cat = 'All', q = '';
-  const m = modal(`<div class="modal-head"><h3>🏷 Print barcode labels</h3><button class="btn ghost" data-close>✕</button></div>
+  const m = modal(`<div class="modal-head"><h3><i data-i="tag"></i>Print barcode labels</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <div class="modal-body">
       <div class="labels-ui">
         <div>
-          <div class="toolbar"><input class="input search" id="lb-q" placeholder="🔍 Search"><select class="input" id="lb-cat"><option>All</option>${categories().map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
+          <div class="toolbar"><input class="input search" id="lb-q" placeholder="Search"><select class="input" id="lb-cat"><option>All</option>${categories().map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
           <div class="btn-row"><button class="btn small" id="lb-all">Select all shown</button><button class="btn small" id="lb-stock">Copies = stock on hand</button><button class="btn small ghost" id="lb-none">Clear</button></div>
           <div class="lb-list" id="lb-list"></div>
         </div>
@@ -110,7 +110,7 @@ export function printLabels(preselect = null, { onCodes } = {}) {
         </div>
       </div>
     </div>
-    <div class="modal-foot"><span class="muted small" id="lb-count"></span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn primary" id="lb-print">🖨 Print labels</button></div>`, { wide: true });
+    <div class="modal-foot"><span class="muted small" id="lb-count"></span><span class="spacer"></span><button class="btn" data-close>Close</button><button class="btn primary" id="lb-print"><i data-i="printer"></i>Print labels</button></div>`, { wide: true });
   const shown = () => S.products.filter((p) => p.active !== false && (cat === 'All' || (p.category || 'General') === cat) && (!q || `${p.name} ${p.code || ''} ${p.barcode || ''}`.toLowerCase().includes(q)));
   const count = () => [...sel.values()].reduce((a, b) => a + b, 0);
   function preview() {

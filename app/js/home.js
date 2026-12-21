@@ -65,12 +65,12 @@ export async function renderHome(el) {
     return `<span class="trend ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}%</span> <span class="muted small">vs this time yesterday</span>`;
   };
   const actions = [
-    ['sell', '🛒', 'New sale', true],
-    ['expense', '💸', 'Add expense', can('expenses')],
-    ['product', '📦', 'Add product', can('products')],
-    ['receive', '🚚', 'Receive stock', can('stock')],
-    ['labels', '🏷', 'Barcode labels', can('products')],
-    ['cashup', '💰', 'Cash-up', can('cashup')],
+    ['sell', '<i data-i="shopping-cart"></i>', 'New sale', true],
+    ['expense', '<i data-i="wallet"></i>', 'Add expense', can('expenses')],
+    ['product', '<i data-i="package"></i>', 'Add product', can('products')],
+    ['receive', '<i data-i="truck"></i>', 'Receive stock', can('stock')],
+    ['labels', '<i data-i="tag"></i>', 'Barcode labels', can('products')],
+    ['cashup', '<i data-i="hand-coins"></i>', 'Cash-up', can('cashup')],
   ].filter((a) => a[3]);
 
   el.innerHTML = `
@@ -84,10 +84,10 @@ export async function renderHome(el) {
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-l">Sales today</div><div class="kpi-v">${money(rev)}</div><div>${trend(rev, revY)}</div></div>
-      <div class="kpi"><div class="kpi-l">Profit today</div><div class="kpi-v ${profit < 0 ? 'red' : ''}">${money(profit)}</div><div class="muted small">after costs${exps.length ? ' and today\'s expenses' : ''}</div></div>
-      <div class="kpi"><div class="kpi-l">Customers served</div><div class="kpi-v">${todays.length}</div><div class="muted small">average sale ${money(avg)}</div></div>
-      <div class="kpi"><div class="kpi-l">Owed to you</div><div class="kpi-v">${money(owedTotal)}</div><div class="muted small">${owed.length} customer(s) on credit</div></div>
+      <div class="kpi"><div class="kpi-ico"><i data-i="banknote"></i></div><div class="kpi-l">Sales today</div><div class="kpi-v" data-money="${rev}">${money(rev)}</div><div>${trend(rev, revY)}</div></div>
+      <div class="kpi"><div class="kpi-ico green"><i data-i="trending-up"></i></div><div class="kpi-l">Profit today</div><div class="kpi-v ${profit < 0 ? 'red' : ''}" data-money="${profit}">${money(profit)}</div><div class="muted small">after costs${exps.length ? ' and today\'s expenses' : ''}</div></div>
+      <div class="kpi"><div class="kpi-ico violet"><i data-i="users"></i></div><div class="kpi-l">Customers served</div><div class="kpi-v">${todays.length}</div><div class="muted small">average sale ${money(avg)}</div></div>
+      <div class="kpi"><div class="kpi-ico amber"><i data-i="notebook-pen"></i></div><div class="kpi-l">Owed to you</div><div class="kpi-v" data-money="${owedTotal}">${money(owedTotal)}</div><div class="muted small">${owed.length} customer(s) on credit</div></div>
     </div>
 
     <div class="home-grid">
@@ -98,11 +98,11 @@ export async function renderHome(el) {
       <div class="card">
         <div class="card-head"><h3>Needs attention</h3></div>
         <div class="attn">
-          ${low.length ? `<a class="attn-row warn" href="#stock"><b>${low.length}</b> item(s) low or out of stock</a>` : '<div class="attn-row ok">✓ Stock levels look fine</div>'}
+          ${low.length ? `<a class="attn-row warn" href="#stock"><b>${low.length}</b> item(s) low or out of stock</a>` : '<div class="attn-row ok"><i data-i="check"></i>Stock levels look fine</div>'}
           ${owed.length ? `<a class="attn-row" href="#customers"><b>${money(owedTotal)}</b> owed by ${owed.length} customer(s)</a>` : ''}
           ${refunds ? `<a class="attn-row warn" href="#sales"><b>${refunds}</b> refund(s) today</a>` : ''}
           ${approvals ? `<a class="attn-row" href="#sales"><b>${approvals}</b> manager approval(s) today</a>` : ''}
-          ${!S.products.some((p) => p.code || p.barcode) && can('products') ? '<button class="attn-row" data-q="codes">🔢 Give your products codes for quick selling</button>' : ''}
+          ${!S.products.some((p) => p.code || p.barcode) && can('products') ? '<button class="attn-row" data-q="codes"><i data-i="hash"></i>Give your products codes for quick selling</button>' : ''}
         </div>
       </div>
       <div class="card span2">
@@ -123,11 +123,22 @@ export async function renderHome(el) {
       </div>
       <div class="card">
         <div class="card-head"><h3>Latest sales</h3><a href="#sales" class="small">All sales</a></div>
-        ${last.length ? `<div class="list">${last.map((s) => `<button class="list-row pick" data-sale="${s.id}"><span class="grow"><b>${money(s.total)}</b> <span class="muted small">${esc(s.lines.map((l) => l.name).join(', ')).slice(0, 60)}</span><div class="muted small">${fmtTime(s.ts)} · ${esc(s.userName)}${s.customerName ? ' · ' + esc(s.customerName) : ''}</div></span>${s.status === 'refunded' ? '<span class="tag bad">refunded</span>' : (s.approvals || []).length ? '<span class="tag">🔐</span>' : ''}</button>`).join('')}</div>` : '<div class="empty small">No sales yet</div>'}
+        ${last.length ? `<div class="list">${last.map((s) => `<button class="list-row pick" data-sale="${s.id}"><span class="grow"><b>${money(s.total)}</b> <span class="muted small">${esc(s.lines.map((l) => l.name).join(', ')).slice(0, 60)}</span><div class="muted small">${fmtTime(s.ts)} · ${esc(s.userName)}${s.customerName ? ' · ' + esc(s.customerName) : ''}</div></span>${s.status === 'refunded' ? '<span class="tag bad">refunded</span>' : (s.approvals || []).length ? '<span class="tag"><i data-i="lock-keyhole"></i></span>' : ''}</button>`).join('')}</div>` : '<div class="empty small">No sales yet</div>'}
       </div>
     </div>
   </div>`;
 
+  // numbers count up when the page opens
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const els = $$('[data-money]', el).filter((x) => Number(x.dataset.money));
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+      els.forEach((x) => { x.textContent = money(Math.round(Number(x.dataset.money) * e)); });
+      if (k < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
   const rerender = () => renderHome(el);
   $$('[data-q]', el).forEach((b) => b.onclick = async () => {
     const k = b.dataset.q;

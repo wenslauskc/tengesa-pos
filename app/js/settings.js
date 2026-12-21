@@ -15,7 +15,7 @@ export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
 export function renderSettings(el, initialTab) {
   if (initialTab) tab = initialTab;
   const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
-  el.innerHTML = `<div class="page-head"><h2>Settings</h2></div>
+  el.innerHTML = `<div class="page-head"><p class="page-hint">Your shop details, staff, colours and how the till works.</p></div>
     <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
     <div id="set-body"></div>`;
   $$('[data-t]', el).forEach((b) => b.onclick = () => { tab = b.dataset.t; renderSettings(el); });
@@ -42,7 +42,7 @@ function business(el, page) {
   const s = S.settings;
   el.innerHTML = `<form class="card form narrow">
     <label>Business name<input class="input" name="bizName" value="${esc(s.bizName)}" required></label>
-    <label>Type of business<select class="input" name="bizType">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.bizType ? 'selected' : ''}>${v.icon} ${esc(v.label)}</option>`).join('')}</select></label>
+    <label>Type of business<select class="input" name="bizType">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.bizType ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
     <label>Phone<input class="input" name="phone" value="${esc(s.phone)}"></label>
     <label>Address<input class="input" name="address" value="${esc(s.address)}" placeholder="e.g. Shop 4, Main Street"></label>
     <label>Town / City<input class="input" name="city" value="${esc(s.city)}" placeholder="e.g. Harare, Bulawayo, Mutare"></label>
@@ -139,8 +139,8 @@ function users(el) {
     <div class="card">
       <div class="card-head"><h3>What each role can do</h3><button class="btn ghost small" id="p-reset">Reset</button></div>
       <table class="table perms"><thead><tr><th></th><th class="c">Owner</th><th class="c">Manager <span class="muted">(${roleCount('manager')})</span></th><th class="c">Cashier <span class="muted">(${roleCount('cashier')})</span></th></tr></thead>
-      <tbody>${PERM_GROUPS.map((g) => `<tr class="grp"><td colspan="4">${esc(g.title)}</td></tr>${g.items.map(([k, label]) => `<tr><td>${esc(label)}${APPROVABLE.includes(k) ? ' <span class="muted small" title="A manager can approve this with their PIN">🔐</span>' : ''}</td><td class="c owner-tick">✓</td>${cell('manager', k)}${cell('cashier', k)}</tr>`).join('')}`).join('')}</tbody></table>
-      <p class="muted small">🔐 = if a cashier isn't allowed, a manager or the owner can approve it on the spot with their PIN. Every approval is saved on the sale.</p>
+      <tbody>${PERM_GROUPS.map((g) => `<tr class="grp"><td colspan="4">${esc(g.title)}</td></tr>${g.items.map(([k, label]) => `<tr><td>${esc(label)}${APPROVABLE.includes(k) ? ' <span class="muted small" title="A manager can approve this with their PIN"><i data-i="lock-keyhole"></i></span>' : ''}</td><td class="c owner-tick"><i data-i="check"></i></td>${cell('manager', k)}${cell('cashier', k)}</tr>`).join('')}`).join('')}</tbody></table>
+      <p class="muted small"><i data-i="lock-keyhole"></i>= if a cashier isn't allowed, a manager or the owner can approve it on the spot with their PIN. Every approval is saved on the sale.</p>
     </div>
   </div>`;
   $('#u-add', el).onclick = () => editUser(null, () => users(el));
@@ -229,14 +229,14 @@ function subscription(el) {
   el.innerHTML = `<div class="narrow">
     ${subscriptionCard()}
     <div class="btn-row">
-      <button class="btn primary big" id="sub-pay">💳 Pay / Renew subscription</button>
-      <button class="btn" id="sub-code">🎟 Enter voucher code</button>
+      <button class="btn primary big" id="sub-pay"><i data-i="credit-card"></i>Pay / Renew subscription</button>
+      <button class="btn" id="sub-code"><i data-i="ticket"></i>Enter voucher code</button>
     </div>
     <div class="card">
       <h3>Tills & sync</h3>
       <p class="muted small">All your tills share products, prices, stock, customers, debts, staff and sales. Each till keeps working without internet and catches up when it is back online. Your data is also safely backed up online.</p>
       <p id="sync-line" class="small"></p>
-      <div class="btn-row"><button class="btn" id="sync-now">↻ Sync now</button><button class="btn primary" id="sub-link">+ Add a till or phone</button></div>
+      <div class="btn-row"><button class="btn" id="sync-now"><i data-i="refresh-cw"></i>Sync now</button><button class="btn primary" id="sub-link">+ Add a till or phone</button></div>
       <span id="link-out"></span>
       ${(L.shop?.tills && Object.keys(L.shop.tills).length) ? `<div class="list">${Object.entries(L.shop.tills).map(([id, n]) => `<div class="list-row"><span class="grow">${esc(n)}</span>${id === L.deviceId ? '<span class="tag good">this till</span>' : ''}</div>`).join('')}</div>` : ''}
       <p class="muted small">Your plan allows ${L.shop?.deviceLimit || 1} till(s). Need more? Choose a bigger plan under “Pay / Renew”.</p>
@@ -247,7 +247,7 @@ function subscription(el) {
   </div>`;
   const line = () => {
     const st = sync.state;
-    $('#sync-line', el).innerHTML = st.pending ? `⏳ ${st.pending} change(s) waiting to sync${navigator.onLine ? '' : ' (offline)'}` : st.lastSync ? `✅ Up to date · last synced ${new Date(st.lastSync).toLocaleTimeString()}` : 'Not synced yet';
+    $('#sync-line', el).innerHTML = st.pending ? `<i data-i="hourglass"></i>${st.pending} change(s) waiting to sync${navigator.onLine ? '' : ' (offline)'}` : st.lastSync ? `<i data-i="circle-check"></i>Up to date · last synced ${new Date(st.lastSync).toLocaleTimeString()}` : 'Not synced yet';
   };
   line();
   $('#sync-now', el).onclick = async () => { await sync.syncNow(); line(); toast(sync.state.error ? sync.state.error : 'Synced', sync.state.error ? 'err' : 'ok'); };
@@ -286,13 +286,13 @@ export async function payFlow(done) {
   const m = modal('<div id="payf"></div>', { wide: true });
   const box = $('#payf', m.el);
   const draw = () => {
-    box.innerHTML = `<div class="modal-head"><h3>Pay for Tengesa POS</h3><button class="btn ghost" data-close>✕</button></div>
+    box.innerHTML = `<div class="modal-head"><h3>Pay for Tengesa POS</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
       <div class="modal-body">
         ${info.payments?.simulated ? '<div class="warn-box">DEMO MODE — no real money is charged. (Set up Paynow on the server to take real payments.)</div>' : ''}
         <div class="plans">${Object.entries(plans).map(([k, p]) => `<button class="plan ${k === st.plan ? 'on' : ''}" data-plan="${k}">
           <b>${esc(p.name)}</b><span class="plan-price">$${p.price}<small>/month</small></span><span class="muted small">${esc(p.desc || '')}</span></button>`).join('')}</div>
         <div class="field-label">How long?</div>
-        <div class="seg">${[1, 3, 6, 12].map((n) => `<button class="${n === st.months ? 'on' : ''}" data-m="${n}">${n === 12 ? '12 months 🎁' : n + ' month' + (n > 1 ? 's' : '')}</button>`).join('')}</div>
+        <div class="seg">${[1, 3, 6, 12].map((n) => `<button class="${n === st.months ? 'on' : ''}" data-m="${n}">${n === 12 ? '12 months <i data-i="gift"></i>' : n + ' month' + (n > 1 ? 's' : '')}</button>`).join('')}</div>
         ${st.months === 12 ? `<p class="green small">Pay ${info.yearlyMonthsCharged || 10} months, get 12!</p>` : ''}
         <div class="field-label">Pay with</div>
         <div class="seg wrap">${[['ecocash', 'EcoCash'], ['onemoney', 'OneMoney'], ['innbucks', 'InnBucks'], ['web', 'Visa / Mastercard / ZimSwitch']].map(([k, v]) => `<button class="${k === st.method ? 'on' : ''}" data-meth="${k}">${v}</button>`).join('')}</div>
@@ -325,9 +325,9 @@ export async function payFlow(done) {
         const s = await lic.payStatus(r.paymentId).catch(() => null);
         if (!s) continue;
         if (s.status === 'paid') {
-          toast('✅ Payment received. Thank you! Your subscription is active.');
+          toast('Payment received. Thank you! Your subscription is active.');
           if (!box.isConnected) { done && done(); return; }
-          status.innerHTML = '<div class="ok-box">✅ Payment received. Thank you! Your subscription is active.</div>';
+          status.innerHTML = '<div class="ok-box"><i data-i="circle-check"></i>Payment received. Thank you! Your subscription is active.</div>';
           btn.textContent = 'Done';
           btn.disabled = false;
           btn.onclick = () => { m.close(); done && done(); };
@@ -353,12 +353,12 @@ async function data(el) {
       <h3>Backup</h3>
       <p class="muted">All your sales and stock are stored on this device. Download a backup at least once a week and keep it safe (send it to yourself on WhatsApp/email or Google Drive). If the phone is lost or broken, you can restore everything on a new one.</p>
       <p class="${!last || Date.now() - last > 7 * DAY ? 'red' : 'green'} small">Last backup: ${last ? fmtDateTime(last) : 'never'}</p>
-      <div class="btn-row"><button class="btn primary" id="d-backup">⬇ Download backup</button><button class="btn" id="d-share">Share backup…</button></div>
+      <div class="btn-row"><button class="btn primary" id="d-backup"><i data-i="download"></i>Download backup</button><button class="btn" id="d-share">Share backup…</button></div>
     </div>
     <div class="card">
       <h3>Restore</h3>
       <p class="muted">Replace everything on this device with a backup file.</p>
-      <button class="btn" id="d-restore">⬆ Restore from file</button>
+      <button class="btn" id="d-restore"><i data-i="upload"></i>Restore from file</button>
       <input type="file" id="d-file" accept=".json,application/json" hidden>
     </div>
     <div class="card danger-zone">

@@ -19,7 +19,7 @@ export function approve(perms, what) {
   }
   return new Promise((resolve) => {
     let done = false, sel = approvers.length === 1 ? approvers[0] : null;
-    const m = modal(`<div class="modal-head"><h3>🔐 Manager approval</h3><button class="btn ghost" data-close>✕</button></div>
+    const m = modal(`<div class="modal-head"><h3><i data-i="lock-keyhole"></i>Manager approval</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
       <div class="modal-body">
         <p class="approve-what"><b>${esc(label)}</b> needs a manager. Ask a manager or the owner to approve with their PIN.</p>
         <div class="approver-list">${approvers.map((u) => `<button class="approver ${sel === u ? 'on' : ''}" data-u="${u.id}"><span class="avatar">${esc(u.name[0] || '?')}</span><span><b>${esc(u.name)}</b><small>${ROLES[u.role]}</small></span></button>`).join('')}</div>

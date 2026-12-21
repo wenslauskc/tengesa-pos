@@ -13,17 +13,17 @@ let pcat = 'All';
 export function renderProducts(el) {
   root = el;
   el.innerHTML = `
-    <div class="page-head"><h2>Products & Services</h2>
+    <div class="page-head"><p class="page-hint">Everything you sell, with prices, codes and stock.</p>
       <div class="actions">
-        <button class="btn" id="p-labels">🏷 Barcode labels</button>
-        <button class="btn" id="p-codes">🔢 Give codes</button>
-        <button class="btn" id="p-price">↑ Raise prices %</button>
+        <button class="btn" id="p-labels"><i data-i="tag"></i>Barcode labels</button>
+        <button class="btn" id="p-codes"><i data-i="hash"></i>Give codes</button>
+        <button class="btn" id="p-price"><i data-i="trending-up"></i>Raise prices %</button>
         <button class="btn" id="p-import">Import CSV</button>
         <button class="btn" id="p-export">Export CSV</button>
         <button class="btn primary" id="p-add">+ Add product</button>
       </div></div>
     <div class="toolbar">
-      <input class="input search" id="p-q" placeholder="🔍 Search name, code, barcode, category" value="${esc(pq)}">
+      <input class="input search" id="p-q" placeholder="Search name, code, barcode, category" value="${esc(pq)}">
       <select class="input" id="p-cat"><option>All</option>${categories().map((c) => `<option ${c === pcat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     </div>
     <div class="table-wrap"><table class="table">
@@ -64,7 +64,7 @@ function rows() {
 export function editProduct(p = null) {
   const isNew = !p;
   const cats = categories();
-  const m = modal(`<div class="modal-head"><h3>${isNew ? 'Add product' : 'Edit product'}</h3><button class="btn ghost" data-close>✕</button></div>
+  const m = modal(`<div class="modal-head"><h3>${isNew ? 'Add product' : 'Edit product'}</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <form class="modal-body form">
       <label>Name *<input class="input" name="name" required value="${esc(p?.name || '')}" autofocus></label>
       <div class="row">
@@ -80,7 +80,7 @@ export function editProduct(p = null) {
         <label class="grow">Product code<span class="code-field"><input class="input mono" name="code" value="${esc(p?.code || '')}" placeholder="e.g. BAK-001 or your own" maxlength="32"><button type="button" class="btn small" data-gen title="Suggest the next free code">Suggest</button></span></label>
         <label class="grow">Barcode on the packet<input class="input mono" name="barcode" value="${esc(p?.barcode || '')}" placeholder="scan it here (optional)"></label>
       </div>
-      <p class="muted small field-hint">Type the code (or scan the barcode) on the Sell screen to add the item. Type <b>3*CODE</b> to add three. No barcode? Print your own labels from <b>🏷 Barcode labels</b>.</p>
+      <p class="muted small field-hint">Type the code (or scan the barcode) on the Sell screen to add the item. Type <b>3*CODE</b> to add three. No barcode? Print your own labels from <b><i data-i="tag"></i>Barcode labels</b>.</p>
       <label class="check"><input type="checkbox" name="trackStock" ${p ? (p.trackStock ? 'checked' : '') : 'checked'}> Track stock (untick for services)</label>
       <div class="row" id="stock-fields">
         <label class="grow">${isNew ? 'Opening stock' : 'Stock on hand'}<input class="input" name="stock" type="number" step="any" value="${p ? p.stock : ''}" ${isNew ? '' : 'disabled'} placeholder="0"></label>
@@ -244,11 +244,11 @@ export async function renderStock(el) {
   const valueSell = tracked.reduce((a, p) => a + Math.max(0, p.stock) * p.price, 0);
   const moves = (await db.all('stockMoves')).sort((a, b) => b.ts - a.ts).slice(0, 150);
   el.innerHTML = `
-    <div class="page-head"><h2>Stock</h2>
+    <div class="page-head"><p class="page-hint">Receive new stock, count what is on the shelf and fix mistakes.</p>
       <div class="actions">
-        <button class="btn primary" id="s-recv">📦 Receive stock</button>
+        <button class="btn primary" id="s-recv"><i data-i="package"></i>Receive stock</button>
         <button class="btn" id="s-adj">± Adjust / write-off</button>
-        <button class="btn" id="s-take">📋 Stock take</button>
+        <button class="btn" id="s-take"><i data-i="clipboard-list"></i>Stock take</button>
       </div></div>
     <div class="cards">
       <div class="card stat"><div class="muted">Stock value (cost)</div><div class="stat-v">${money(Math.round(valueCost))}</div></div>
@@ -258,7 +258,7 @@ export async function renderStock(el) {
     <div class="two-col">
       <div class="card">
         <div class="card-head"><h3>Needs re-ordering</h3>${low.length ? '<button class="btn small wa" id="s-order">Send order list</button>' : ''}</div>
-        <div class="list">${low.length ? low.map((p) => `<div class="list-row"><span class="grow">${esc(p.name)}</span><span class="tag ${p.stock <= 0 ? 'bad' : 'warn'}">${qtyStr(p.stock)} ${esc(p.unit !== 'each' ? p.unit : '')}</span></div>`).join('') : '<div class="muted">All stock levels are fine 👍</div>'}</div>
+        <div class="list">${low.length ? low.map((p) => `<div class="list-row"><span class="grow">${esc(p.name)}</span><span class="tag ${p.stock <= 0 ? 'bad' : 'warn'}">${qtyStr(p.stock)} ${esc(p.unit !== 'each' ? p.unit : '')}</span></div>`).join('') : '<div class="muted">All stock levels are fine <i data-i="thumbs-up"></i></div>'}</div>
       </div>
       <div class="card">
         <div class="card-head"><h3>Recent stock movements</h3></div>
@@ -281,7 +281,7 @@ function productOptions() {
 
 export function receiveStock(done) {
   const lines = [];
-  const m = modal(`<div class="modal-head"><h3>Receive stock</h3><button class="btn ghost" data-close>✕</button></div>
+  const m = modal(`<div class="modal-head"><h3>Receive stock</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <div class="modal-body form">
       <label>Supplier<input class="input" id="r-sup" placeholder="e.g. Bakers Inn, OK Wholesale"></label>
       <div class="row">
@@ -302,7 +302,7 @@ export function receiveStock(done) {
     if (p) { $('#r-c', m.el).value = ((p.cost || 0) / 100).toFixed(2); $('#r-s', m.el).value = (p.price / 100).toFixed(2); $('#r-q', m.el).focus(); }
   };
   const draw = () => {
-    $('#r-lines', m.el).innerHTML = lines.map((l, i) => `<div class="list-row"><span class="grow">${esc(l.p.name)} × ${qtyStr(l.qty)} @ ${money(l.cost)}</span><b>${money(Math.round(l.qty * l.cost))}</b><button class="btn ghost small" data-rm="${i}">✕</button></div>`).join('');
+    $('#r-lines', m.el).innerHTML = lines.map((l, i) => `<div class="list-row"><span class="grow">${esc(l.p.name)} × ${qtyStr(l.qty)} @ ${money(l.cost)}</span><b>${money(Math.round(l.qty * l.cost))}</b><button class="btn ghost small" data-rm="${i}"><i data-i="x"></i></button></div>`).join('');
     $('#r-total', m.el).textContent = lines.length ? `Total: ${money(lines.reduce((a, l) => a + Math.round(l.qty * l.cost), 0))}` : '';
     $$('[data-rm]', m.el).forEach((b) => b.onclick = () => { lines.splice(Number(b.dataset.rm), 1); draw(); });
   };
@@ -367,10 +367,10 @@ function adjustStock() {
 function stockTake() {
   const list = S.products.filter((p) => p.trackStock);
   if (!list.length) return toast('No stock-tracked products yet', 'err');
-  const m = modal(`<div class="modal-head"><h3>Stock take</h3><button class="btn ghost" data-close>✕</button></div>
+  const m = modal(`<div class="modal-head"><h3>Stock take</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <div class="modal-body">
       <p class="muted">Count what is on the shelves. Leave blank to skip an item. Differences are recorded.</p>
-      <input class="input search" id="st-q" placeholder="🔍 Filter">
+      <input class="input search" id="st-q" placeholder="Filter">
       <div class="table-wrap"><table class="table"><thead><tr><th>Product</th><th class="r">System</th><th class="r">Counted</th></tr></thead>
       <tbody>${list.map((p) => `<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}</td><td class="r">${qtyStr(p.stock)}</td><td class="r"><input class="input count" data-id="${p.id}" type="number" step="any" min="0" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div>
     </div>

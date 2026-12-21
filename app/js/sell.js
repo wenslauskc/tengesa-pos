@@ -18,8 +18,8 @@ export function renderSell(el) {
   <div class="sell ${S.sell.showCart ? 'show-cart' : ''}">
     <section class="catalog">
       <div class="search-row">
-        <input id="sell-q" class="input search" placeholder="🔍 Search, type a code or scan a barcode…" autocomplete="off" value="${esc(S.sell.q)}">
-        <button class="btn" id="btn-custom" title="Sell an item not in your list">+ Quick item</button>
+        <input id="sell-q" class="input search" placeholder="Find a product or scan…" autocomplete="off" value="${esc(S.sell.q)}">
+        <button class="btn" id="btn-custom" title="Sell an item not in your list"><i data-i="plus"></i><span class="hide-sm">Quick item</span></button>
       </div>
       <div class="chips" id="cat-chips"></div>
       <div class="grid" id="prod-grid"></div>
@@ -61,6 +61,10 @@ function scanOrPick(input) {
   } else toast(`No product for "${code}"`, 'err');
 }
 
+const initials = (name) => {
+  const w = String(name).replace(/\(.*?\)/g, ' ').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return ((w[0] || '?')[0] + (w[1] && /[A-Za-z]/.test(w[1][0]) ? w[1][0] : '')).toUpperCase();
+};
 function filtered() {
   const q = S.sell.q.toLowerCase().trim();
   return S.products.filter((p) => p.active !== false
@@ -85,14 +89,16 @@ function drawGrid() {
   grid.innerHTML = list.slice(0, 300).map((p) => {
     const out = p.trackStock && p.stock <= 0;
     return `<button class="tile ${out ? 'out' : ''}" data-id="${p.id}" style="--tile:${catColor(p.category || 'General')}">
+      <span class="tile-top"><span class="tile-ava">${esc(initials(p.name))}</span>
+      ${p.trackStock ? `<span class="tile-stock ${out ? 'bad' : isLow(p) ? 'warn' : ''}">${out ? 'Out' : qtyStr(p.stock) + ' left'}</span>` : ''}</span>
       <span class="tile-name">${esc(p.name)}</span>
       ${p.code && S.settings.showCodes !== false ? `<span class="tile-code">${esc(p.code)}</span>` : ''}
       <span class="tile-price">${money(p.price)}${p.unit && p.unit !== 'each' ? `<small>/${esc(p.unit)}</small>` : ''}</span>
-      ${p.trackStock ? `<span class="tile-stock ${out ? 'bad' : isLow(p) ? 'warn' : ''}">${out ? 'Out' : qtyStr(p.stock)}</span>` : ''}
     </button>`;
   }).join('');
   $$('.tile', grid).forEach((b) => b.onclick = () => {
     const p = productById(b.dataset.id);
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
     if (p.unit && ['kg', 'metre', 'litre', 'g'].includes(p.unit)) {
       promptBox(`Quantity of ${p.name} (${p.unit})`, { type: 'number', value: '1', ok: 'Add' }).then((v) => {
         const qn = parseFloat(v);
@@ -140,12 +146,13 @@ function drawCart(flashPid) {
   const t = cartTotals();
   const c = customerById(S.cart.customerId);
   const fab = $('#cart-fab', root);
-  fab.innerHTML = S.cart.lines.length ? `🛒 ${qtyStr(Math.round(t.items * 1000) / 1000)} item(s) · <b>${money(t.total)}</b> →` : '🛒 Cart empty';
+  fab.innerHTML = S.cart.lines.length ? `<span class="fab-count">${qtyStr(Math.round(t.items * 1000) / 1000)}</span><span>View sale</span><b>${money(t.total)}</b><i data-i="arrow-right"></i>` : '<i data-i="shopping-cart"></i><span>Tap a product to start a sale</span>';
+  if (flashPid) { fab.classList.remove('bump'); void fab.offsetWidth; fab.classList.add('bump'); }
   fab.classList.toggle('has', S.cart.lines.length > 0);
   $('#cart', root).innerHTML = `
     <div class="cart-head">
-      <button class="btn ghost back-btn" id="cart-back">← Products</button>
-      <button class="btn small ${c ? 'on' : ''}" id="cart-cust">👤 ${c ? esc(c.name) : 'Add customer'}</button>
+      <button class="btn ghost back-btn" id="cart-back"><i data-i="arrow-left"></i>Products</button>
+      <button class="btn small ${c ? 'on' : ''}" id="cart-cust"><i data-i="user-round"></i>${c ? esc(c.name) : 'Add customer'}</button>
       <button class="btn small" id="cart-held" title="Parked sales">Held (${S.held.length})</button>
     </div>
     <div class="cart-lines">
@@ -159,7 +166,8 @@ function drawCart(flashPid) {
             <button data-dec>−</button><span data-qty>${qtyStr(l.qty)}</span><button data-inc>+</button>
           </div>
           <div class="line-total">${money(lineTotal(l))}</div>
-        </div>`).join('') : '<div class="empty small">Tap products to add them.<br>Scan a barcode any time.</div>'}
+        </div>`).join('') : `<div class="cart-empty"><div class="ce-ico"><i data-i="shopping-cart"></i></div><b>No items yet</b>
+          <ol><li><span>1</span>Tap a product (or scan it)</li><li><span>2</span>Tap the green <b>Charge</b> button</li><li><span>3</span>Take the money</li></ol></div>`}
     </div>
     <div class="cart-foot">
       <div class="tot-row"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
@@ -168,11 +176,11 @@ function drawCart(flashPid) {
       <div class="tot-row total"><span>Total</span><span>${money(t.total)}</span></div>
       ${curs().length > 1 ? `<div class="alt-tot">${curs().slice(1).map((x) => money(t.total, x.code)).join(' · ')}</div>` : ''}
       <div class="cart-actions">
-        <button class="btn" id="cart-disc" ${S.cart.lines.length ? '' : 'disabled'}>${can('discount') ? '' : '🔐 '}% Discount</button>
+        <button class="btn" id="cart-disc" ${S.cart.lines.length ? '' : 'disabled'}>${can('discount') ? '' : '<i data-i="lock-keyhole"></i>'}% Discount</button>
         <button class="btn" id="cart-hold" ${S.cart.lines.length ? '' : 'disabled'}>Hold</button>
-        <button class="btn danger-ghost" id="cart-clear" ${S.cart.lines.length ? '' : 'disabled'}>✕ Clear</button>
+        <button class="btn danger-ghost" id="cart-clear" ${S.cart.lines.length ? '' : 'disabled'}><i data-i="x"></i>Clear</button>
       </div>
-      <button class="btn primary pay-btn" id="cart-pay" ${S.cart.lines.length ? '' : 'disabled'}>Charge ${money(t.total)}</button>
+      <button class="btn go pay-btn" id="cart-pay" ${S.cart.lines.length ? '' : 'disabled'}><span>Charge</span><b class="pay-amt">${money(t.total)}</b></button>
     </div>`;
   const cart = $('#cart', root);
   $('#cart-back', cart).onclick = () => { S.sell.showCart = false; renderSell(root); };
@@ -216,7 +224,7 @@ function editLine(l, unlockedBy = null) {
         <label class="grow">Unit price<input class="input" name="price" type="number" step="0.01" min="0" value="${(l.price / 100).toFixed(2)}" ${priceEdit ? '' : 'disabled'}></label>
         <label class="grow">Line discount<input class="input" name="disc" type="number" step="0.01" min="0" value="${l.disc ? (l.disc / 100).toFixed(2) : ''}" placeholder="0.00" ${discEdit ? '' : 'disabled'}></label>
       </div>
-      ${locked ? '<button type="button" class="btn small" data-unlock>🔐 Manager: unlock price & discount</button>' : ''}
+      ${locked ? '<button type="button" class="btn small" data-unlock><i data-i="lock-keyhole"></i>Manager: unlock price & discount</button>' : ''}
       ${unlockedBy && unlockedBy.id !== S.user.id ? `<div class="ok-box small">Unlocked by ${esc(unlockedBy.name)}</div>` : ''}
     </form>
     <div class="modal-foot"><button class="btn danger-ghost" data-del>Remove</button><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button></div>`);
@@ -300,7 +308,7 @@ function showHeld() {
       <div class="list-row">
         <div class="grow"><b>${esc(h.label)}</b><div class="muted small">${fmtTime(h.ts)} · ${h.cart.lines.length} lines · ${money(cartTotals(h.cart).total)} · ${esc(h.userName)}</div></div>
         <button class="btn small primary" data-resume="${h.id}">Resume</button>
-        <button class="btn small danger-ghost" data-drop="${h.id}">✕</button>
+        <button class="btn small danger-ghost" data-drop="${h.id}"><i data-i="x"></i></button>
       </div>`).join('')}</div>
     <div class="modal-foot"><button class="btn" data-close>Close</button></div>`);
   $$('[data-resume]', m.el).forEach((b) => b.onclick = async () => {
@@ -362,7 +370,7 @@ export function checkout() {
     const cust = customerById(S.cart.customerId);
     const c = cur(st.currency);
     box.innerHTML = `
-      <div class="modal-head"><h3>Take payment</h3><button class="btn ghost" data-x>✕</button></div>
+      <div class="modal-head"><h3>Take payment</h3><button class="btn ghost" data-x><i data-i="x"></i></button></div>
       <div class="co">
         <div class="co-left">
           <div class="co-due ${done ? 'done' : ''}">
@@ -373,7 +381,7 @@ export function checkout() {
           ${!done ? `
           <div class="seg">${curs().map((x) => `<button class="${x.code === st.currency ? 'on' : ''}" data-cur="${x.code}">${esc(x.code)}</button>`).join('')}</div>
           <div class="methods">${PAYMENT_METHODS.filter((pm) => pm.id !== 'storecredit' || (cust && cust.balance < 0)).map((pm) => `
-            <button class="method ${pm.id === st.method ? 'on' : ''}" data-method="${pm.id}"><span>${pm.icon}</span>${pm.id === 'account' && !can('credit') && !st.creditBy ? '🔐 ' : ''}${esc(pm.label)}</button>`).join('')}</div>
+            <button class="method ${pm.id === st.method ? 'on' : ''}" data-method="${pm.id}"><span>${pm.icon}</span>${pm.id === 'account' && !can('credit') && !st.creditBy ? '<i data-i="lock-keyhole"></i>' : ''}${esc(pm.label)}</button>`).join('')}</div>
           ${(st.method === 'account' || st.method === 'storecredit') && !cust ? `<div class="warn-box">Choose a customer for ${st.method === 'account' ? 'credit sales' : 'store credit'}. <button class="btn small" data-cust>Pick customer</button></div>` : ''}
           ${st.method === 'cash' ? `<div class="notes">
             <button class="note exact" data-exact>Exact</button>
@@ -394,9 +402,9 @@ export function checkout() {
           <div class="co-total"><span>Total</span><b>${money(t.total)}</b></div>
           ${curs().length > 1 ? `<div class="muted small r">${curs().slice(1).map((x) => money(t.total, x.code)).join(' · ')}</div>` : ''}
           <div class="co-pays">${st.payments.length ? st.payments.map((p, i) => `
-            <div class="co-pay"><span>${esc(PAYMENT_METHODS.find((x) => x.id === p.method).label)}</span><b>${moneyIn(p.amount, p.currency)}</b><button class="btn ghost small" data-rm="${i}">✕</button></div>`).join('') : '<div class="muted small">No payments yet</div>'}</div>
-          <div class="co-cust">👤 ${cust ? `${esc(cust.name)}${cust.balance ? ` <span class="muted small">(${cust.balance > 0 ? 'owes ' + money(cust.balance) : 'credit ' + money(-cust.balance)})</span>` : ''}` : 'Walk-in customer'} <button class="btn small ghost" data-cust>${cust ? 'Change' : 'Add'}</button></div>
-          <button class="btn primary pay-btn" data-complete ${done && !(st.changeToCredit && !cust) ? '' : 'disabled'}>✔ Complete sale</button>
+            <div class="co-pay"><span>${esc(PAYMENT_METHODS.find((x) => x.id === p.method).label)}</span><b>${moneyIn(p.amount, p.currency)}</b><button class="btn ghost small" data-rm="${i}"><i data-i="x"></i></button></div>`).join('') : '<div class="muted small">No payments yet</div>'}</div>
+          <div class="co-cust"><i data-i="user-round"></i>${cust ? `${esc(cust.name)}${cust.balance ? ` <span class="muted small">(${cust.balance > 0 ? 'owes ' + money(cust.balance) : 'credit ' + money(-cust.balance)})</span>` : ''}` : 'Walk-in customer'} <button class="btn small ghost" data-cust>${cust ? 'Change' : 'Add'}</button></div>
+          <button class="btn go pay-btn" data-complete ${done && !(st.changeToCredit && !cust) ? '' : 'disabled'}><i data-i="check"></i>Complete sale</button>
         </div>
       </div>`;
     $('[data-x]', box).onclick = m.close;
@@ -497,17 +505,20 @@ async function completeSale(t, st) {
 
 export function showReceipt(sale, fresh = false) {
   const cust = customerById(sale.customerId);
-  const m = modal(`<div class="modal-head"><h3>${fresh ? '✅ Sale complete' : `Receipt ${esc(sale.no)}`}</h3><button class="btn ghost" data-close>✕</button></div>
+  const m = modal(`${fresh ? `<div class="success">
+      <svg class="check-anim" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27.5l7.5 7.5L38 19.5"/></svg>
+      <h3>Sale complete</h3><div class="muted">${money(sale.total)} · receipt ${esc(sale.no)}</div></div>`
+    : `<div class="modal-head"><h3>Receipt ${esc(sale.no)}</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>`}
     <div class="modal-body">
-      ${fresh && sale.change ? `<div class="change-big">Give change: <b>${moneyIn(sale.change.amount, sale.change.currency)}</b></div>` : ''}
+      ${fresh && sale.change ? `<div class="change-big"><span>Give change</span><b>${moneyIn(sale.change.amount, sale.change.currency)}</b></div>` : ''}
       ${fresh && sale.changeToCredit ? `<div class="change-big">Saved <b>${money(sale.changeToCredit)}</b> as credit for ${esc(sale.customerName)}</div>` : ''}
-      <div class="receipt-preview">${receiptHTML(sale)}</div>
+      ${fresh ? `<details class="rcpt"><summary>Show receipt</summary><div class="receipt-preview">${receiptHTML(sale)}</div></details>` : `<div class="receipt-preview">${receiptHTML(sale)}</div>`}
     </div>
     <div class="modal-foot wrap">
-      <button class="btn" data-print>🖨 Print</button>
+      <button class="btn" data-print><i data-i="printer"></i>Print</button>
       <button class="btn wa" data-wa>WhatsApp</button>
       <span class="spacer"></span>
-      ${fresh ? '<button class="btn primary" data-close autofocus>New sale ↵</button>' : '<button class="btn" data-close>Close</button>'}
+      ${fresh ? '<button class="btn go big" data-close autofocus>New sale <i data-i="arrow-right"></i></button>' : '<button class="btn" data-close>Close</button>'}
     </div>`, { wide: false, onClose: () => { const q = $('#sell-q'); if (q && matchMedia('(min-width: 900px)').matches) q.focus(); } });
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
