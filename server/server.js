@@ -1,4 +1,5 @@
-// Tengesa POS - license, payments & admin server. Zero dependencies: `node server.js`
+// Tengesa POS - license, payments, till sync & admin server. Zero dependencies: `node server.js` (Node 22.5+)
+import './lib/quiet.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createStore } from './lib/store.js';
 import { loadKeys, signToken } from './lib/license.js';
 import { createPaynow } from './lib/paynow.js';
+import { createSync } from './lib/sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 loadEnvFile(path.join(__dirname, '.env'));
@@ -21,6 +23,7 @@ const DAY = 86400000;
 const store = createStore(DATA_DIR);
 const db = store.data;
 const keys = loadKeys(DATA_DIR);
+const sync = createSync(DATA_DIR);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || getOrCreateAdminPassword();
 const paynow = createPaynow({
   integrationId: process.env.PAYNOW_INTEGRATION_ID,
@@ -77,8 +80,8 @@ async function readBody(req, limit = 1e6) {
   }
   return Buffer.concat(chunks).toString('utf8');
 }
-async function readJson(req) {
-  const t = await readBody(req);
+async function readJson(req, limit) {
+  const t = await readBody(req, limit);
   if (!t) return {};
   try { return JSON.parse(t); } catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
 }
@@ -179,13 +182,28 @@ function applyPayment(pay, extra = {}) {
   return true;
 }
 
+const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+function newDeviceKey(dev) {
+  const key = crypto.randomBytes(24).toString('base64url');
+  dev.keyHash = sha(key);
+  return key;
+}
+// Only the shop's own devices (holding their secret key) may read or write its synced data.
+function deviceAuth(b) {
+  const shop = db.shops[clean(b.shopId, 20)];
+  const dev = shop && shop.devices[clean(b.deviceId, 64)];
+  if (!dev || dev.revoked || !dev.keyHash || !b.deviceKey) return null;
+  const a = Buffer.from(dev.keyHash), e = Buffer.from(sha(b.deviceKey));
+  return a.length === e.length && crypto.timingSafeEqual(a, e) ? shop : null;
+}
+
 function registerDevice(shop, did, info = {}) {
-  if (shop.devices[did] && !shop.devices[did].revoked) return { ok: true };
+  if (shop.devices[did] && !shop.devices[did].revoked) return { ok: true, key: newDeviceKey(shop.devices[did]) };
   if (activeDevices(shop).length >= deviceLimit(shop)) {
     return { ok: false, error: `Your plan allows ${deviceLimit(shop)} device(s). Upgrade or remove a device first.` };
   }
   shop.devices[did] = { name: clean(info.deviceName, 60) || 'Device', ua: clean(info.ua, 200), appVersion: clean(info.appVersion, 20), firstSeen: now(), lastSeen: now(), revoked: false };
-  return { ok: true };
+  return { ok: true, key: newDeviceKey(shop.devices[did]) };
 }
 
 // ---------- app API ----------
@@ -207,11 +225,11 @@ const api = {
       paidUntil: t + db.settings.trialDays * DAY, createdAt: t, devices: {}, killEpoch: 0, notes: '',
       lastCheckin: t, usage: {},
     };
-    registerDevice(shop, did, b);
+    const { key } = registerDevice(shop, did, b);
     db.shops[id] = shop;
     store.save();
     console.log(`[register] ${name} (${phone}) ${id}`);
-    return { ok: true, shopId: id, token: issueToken(shop, did), shop: publicShop(shop), ...publicInfo() };
+    return { ok: true, shopId: id, deviceKey: key, token: issueToken(shop, did), shop: publicShop(shop), ...publicInfo() };
   },
 
   // App calls this on start and every minute while online. This is how the kill switch reaches devices.
@@ -235,7 +253,10 @@ const api = {
       store.save();
     }
     if (lock) return { ok: false, lock: true, ...lock, shop: shop ? publicShop(shop) : null, ...publicInfo() };
-    return { ok: true, token: issueToken(shop, did), shop: publicShop(shop), ...publicInfo() };
+    // Devices from before sync existed (or set up with an offline licence) get their sync key on first check-in.
+    const extra = {};
+    if (!shop.devices[did].keyHash) { extra.deviceKey = newDeviceKey(shop.devices[did]); store.save(); }
+    return { ok: true, token: issueToken(shop, did), shop: publicShop(shop), ...extra, ...publicInfo() };
   },
 
   // Owner generates a code on device #1 so device #2 can join the same shop.
@@ -261,8 +282,8 @@ const api = {
     shop.linkCode = null;
     store.save();
     const lock = lockReason(shop, did);
-    if (lock) return { ok: false, lock: true, ...lock, shopId: shop.id };
-    return { ok: true, shopId: shop.id, token: issueToken(shop, did), shop: publicShop(shop), ...publicInfo() };
+    if (lock) return { ok: false, lock: true, ...lock, shopId: shop.id, deviceKey: r.key };
+    return { ok: true, shopId: shop.id, deviceKey: r.key, token: issueToken(shop, did), shop: publicShop(shop), ...publicInfo() };
   },
 
   // Voucher codes you sell for cash / EcoCash-to-your-number (generated in admin).
@@ -341,6 +362,30 @@ const api = {
     return out;
   },
 
+  // Till sync: push this device's changes, get everyone else's since `cursor`.
+  'POST /api/sync': async (req) => {
+    const b = await readJson(req, 8e6);
+    const shop = deviceAuth(b);
+    if (!shop) return [401, { error: 'This device is not allowed to sync. Go online so it can check in.' }];
+    const did = clean(b.deviceId, 64);
+    const lock = lockReason(shop, did);
+    if (lock) return [403, { lock: true, ...lock }];
+    const changes = Array.isArray(b.changes) ? b.changes.slice(0, 1000) : [];
+    if (changes.length) sync.push(shop.id, did, changes);
+    shop.devices[did].lastSync = now();
+    return { ok: true, accepted: changes.length, ...sync.pull(shop.id, b.cursor) };
+  },
+
+  // "Start fresh": wipes the shop's synced data; every till clears itself at its next sync.
+  'POST /api/sync/reset': async (req) => {
+    const b = await readJson(req);
+    const shop = deviceAuth(b);
+    if (!shop) return [401, { error: 'Not allowed.' }];
+    const epoch = sync.reset(shop.id);
+    console.log(`[sync] ${shop.name} reset its data (epoch ${epoch})`);
+    return { ok: true, epoch };
+  },
+
   // Paynow server-to-server notification
   'POST /api/paynow/result': async (req) => {
     const r = paynow.parseResult(await readBody(req));
@@ -366,6 +411,8 @@ function adminShopRow(s) {
   return {
     ...s, state: shopState(s), planName: planOf(s).name, deviceLimitEff: deviceLimit(s),
     devicesActive: activeDevices(s).length, totalPaid: pays.reduce((a, p) => a + (p.amount || 0), 0), linkCode: undefined,
+    synced: sync.stats(s.id),
+    devices: Object.fromEntries(Object.entries(s.devices).map(([k, d]) => [k, { ...d, keyHash: undefined }])),
   };
 }
 function findShop(id) {
@@ -482,6 +529,7 @@ const admin = {
         for (const k of ['name', 'owner', 'phone', 'email', 'city']) if (b[k] != null) s[k] = clean(b[k], 120);
         break;
       case 'delete':
+        sync.reset(s.id);
         delete db.shops[s.id];
         store.save();
         return { ok: true };

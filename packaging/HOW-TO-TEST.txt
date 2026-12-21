@@ -1,0 +1,56 @@
+TENGESA POS - HOW TO TEST ON YOUR LAPTOP
+========================================
+
+1. INSTALL NODE.JS (one time only)
+   - Go to https://nodejs.org and download the "LTS" version (22 or newer).
+   - Install it like any program (keep clicking Next).
+
+2. START TENGESA
+   - Unzip this folder somewhere, e.g. your Desktop.
+   - Windows: double-click START-WINDOWS.bat
+     (If Windows says "Windows protected your PC", click "More info" then "Run anyway".)
+   - Mac: right-click START-MAC.command, choose Open, then Open again.
+   - A black window opens. KEEP IT OPEN while testing. Your browser opens the till.
+   - Use Google Chrome or Microsoft Edge for best results.
+
+3. THE TWO WEB ADDRESSES
+   - The till (what shops use):     http://localhost:8080
+   - Your admin / kill switch:      http://localhost:8080/admin    password: admin123
+
+THINGS TO TRY
+-------------
+ [ ] Set up a shop: click "Start free trial", pick a business type, fill in details, choose colours, make a PIN.
+ [ ] Sell: tap products, tap "Charge", tap a note (e.g. $5). See the change.
+ [ ] Split payment: pay part in USD, switch to ZiG, pay the rest.
+ [ ] No-change trick: overpay, tick "Keep change as store credit", pick/add a customer.
+ [ ] Credit sale: choose "On account (credit)" and a customer. Then Customers -> receive a payment.
+ [ ] Products: add your own product. Stock: receive stock, write off a damaged item.
+ [ ] Staff: Settings -> Staff & PINs -> add a cashier. Lock the till (top-right) and log in as the cashier.
+ [ ] Reports and Cash-up (end of day).
+ [ ] Colours: Settings -> Look & colours.
+
+TEST THE KILL SWITCH
+ [ ] Open the admin (http://localhost:8080/admin), click your shop, click "Suspend now".
+ [ ] Go back to the till. Within about 1 minute it locks. (To see it instantly, refresh the page.)
+ [ ] In the admin click "Re-activate shop", then on the till click "Check again".
+
+TEST PAYING
+ [ ] In the admin click "Expire subscription now". The till locks.
+ [ ] On the till click "Pay with EcoCash...", type 0771111111, click Pay.
+     This is DEMO mode - no real money. After a few seconds it unlocks.
+
+TEST OFFLINE
+ [ ] Turn off your Wi-Fi (or close the black window). Refresh the till - it still opens and sells.
+     (Your laptop is the server here, so keep the black window open for everything else.)
+
+A SECOND TILL
+ [ ] Open the till in a different browser (e.g. Edge if you used Chrome) - it acts as a new device.
+ [ ] In the admin, set your shop's plan to "Business" (allows 3 devices).
+ [ ] On the first till: Settings -> Subscription -> Get link code. On the second: "Link to my shop".
+
+GOOD TO KNOW
+ - Everything you do stays on your laptop. Delete the folder server/data to start completely fresh
+   (also clear the browser's site data for localhost).
+ - Phones can't be tested from this laptop version: phones need a secure https web address,
+   which you get when the system is put online (see README.md, "Go live").
+ - Stop Tengesa by closing the black window.
