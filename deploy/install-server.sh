@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# One-time setup of the Tengesa POS server on a fresh Ubuntu 22.04/24.04 VPS.
-# After this, every update you push to GitHub reaches the server by itself (within 5 minutes),
-# and every shop's till updates itself from the server. No visits, no "git pull" at shops.
+# One-time setup of Tengesa POS on Ubuntu 22.04/24.04. After this, every update you push to GitHub
+# arrives by itself (checked every 5 minutes) and the tills update themselves. No "git pull" by hand.
 #
-#   sudo bash install-server.sh pos.yourdomain.co.zw
+#   On an internet server, with HTTPS:   sudo bash install-server.sh pos.yourdomain.co.zw
+#   On this computer only (localhost):   sudo bash install-server.sh local
 #
 set -euo pipefail
 DOMAIN="${1:-}"
@@ -11,21 +11,28 @@ REPO="${REPO:-https://github.com/wenslauskc/tengesa-pos.git}"
 APP=/opt/tengesa-pos
 DATA=/var/lib/tengesa
 [ "$(id -u)" = 0 ] || { echo "Run with sudo."; exit 1; }
-[ -n "$DOMAIN" ] || { echo "Usage: sudo bash install-server.sh pos.yourdomain.co.zw"; exit 1; }
+[ -n "$DOMAIN" ] || { echo "Usage: sudo bash install-server.sh pos.yourdomain.co.zw   (or: local)"; exit 1; }
+LOCAL=0; [ "$DOMAIN" = local ] || [ "$DOMAIN" = localhost ] && LOCAL=1
+if [ "$LOCAL" = 1 ]; then URL=http://localhost:8080; HOSTLINE=HOST=127.0.0.1; else URL=https://$DOMAIN; HOSTLINE=; fi
+if [ "$LOCAL" = 1 ] && grep -q ':8080 ' <<<"$(ss -ltn 2>/dev/null)"; then
+  echo "Something is already using port 8080 (probably Tengesa started by hand). Stop it with Ctrl+C in its window, then run this again."; exit 1
+fi
 
-echo "==> Installing Node.js 22, git and Caddy (automatic HTTPS)"
+echo "==> Installing Node.js 22 and git"
 apt-get update -y
 apt-get install -y ca-certificates curl git
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs
 fi
+if [ "$LOCAL" = 0 ]; then
 # Caddy is in Ubuntu 24.04; older releases get it from Caddy's own package repository.
 if ! apt-get install -y caddy; then
   apt-get install -y debian-keyring debian-archive-keyring apt-transport-https gnupg
   curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
   apt-get update -y && apt-get install -y caddy
+fi
 fi
 
 echo "==> Getting the code"
@@ -38,7 +45,8 @@ if [ ! -f "$APP/server/.env" ]; then
   cat > "$APP/server/.env" <<ENV
 PORT=8080
 DATA_DIR=$DATA
-PUBLIC_URL=https://$DOMAIN
+PUBLIC_URL=$URL
+$HOSTLINE
 # Paynow (leave empty for demo payments):
 PAYNOW_INTEGRATION_ID=
 PAYNOW_INTEGRATION_KEY=
@@ -86,6 +94,7 @@ OnUnitActiveSec=5min
 WantedBy=timers.target
 UNIT
 
+if [ "$LOCAL" = 0 ]; then
 echo "==> HTTPS for $DOMAIN"
 cat > /etc/caddy/Caddyfile <<CADDY
 $DOMAIN {
@@ -97,11 +106,14 @@ CADDY
 # If the firewall is on, let web traffic and SSH in.
 if command -v ufw >/dev/null && grep -q "Status: active" <<<"$(ufw status)"; then ufw allow OpenSSH; ufw allow 80/tcp; ufw allow 443/tcp; fi
 
+fi
+
 systemctl daemon-reload
 systemctl enable --now tengesa tengesa-update.timer
-systemctl restart caddy
+[ "$LOCAL" = 0 ] && systemctl restart caddy
 for _ in $(seq 1 20); do [ -f "$DATA/admin-password.txt" ] && break; sleep 1; done
 if ! systemctl is-active --quiet tengesa; then echo "The server did not start. See: journalctl -u tengesa -n 50"; exit 1; fi
+if [ "$LOCAL" = 0 ]; then
 IP=$(curl -fsS -4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
 DNS=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}')
 echo
@@ -109,7 +121,8 @@ if [ "$DNS" != "$IP" ]; then
   echo "NOTE: $DOMAIN points to '${DNS:-nothing}', but this server is $IP."
   echo "      Fix the domain's A record. HTTPS switches on by itself once it points here (can take up to an hour)."
 fi
-echo "Done. Open https://$DOMAIN (shops) and https://$DOMAIN/admin (you)."
+fi
+echo "Done. Open $URL (the till) and $URL/admin (you)."
 if [ -f "$DATA/admin-password.txt" ]; then echo "Admin password: $(cat "$DATA/admin-password.txt")"; fi
 echo "Updates: push to GitHub main. The server picks it up within 5 minutes; tills update themselves."
 echo "See update history:  journalctl -u tengesa-update -n 50"

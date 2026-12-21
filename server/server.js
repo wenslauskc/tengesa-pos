@@ -642,7 +642,7 @@ setInterval(async () => {
 setInterval(() => store.backup(), DAY).unref();
 store.backup();
 
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST || undefined, () => {
   console.log(`Tengesa POS server on ${PUBLIC_URL}`);
   console.log(`  POS app:  ${PUBLIC_URL}/`);
   console.log(`  Admin:    ${PUBLIC_URL}/admin/`);

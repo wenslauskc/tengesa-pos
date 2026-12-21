@@ -102,6 +102,15 @@ sudo bash install-server.sh pos.yourbusiness.co.zw
 
 This installs Node.js 22 and Caddy (automatic HTTPS), puts the code in `/opt/tengesa-pos` and the data in `/var/lib/tengesa`, starts the server, and switches on **automatic updates**. At the end it prints your admin password.
 
+### Or: run it on one computer only (localhost), still with auto-updates
+```bash
+curl -fsSL https://raw.githubusercontent.com/wenslauskc/tengesa-pos/main/deploy/install-server.sh -o install-server.sh
+sudo bash install-server.sh local
+```
+The till is at `http://localhost:8080` and the admin at `http://localhost:8080/admin`. It starts when the computer starts, and it updates itself from GitHub whenever the computer has internet. Two limits:
+- **Only that computer can use it.** Phones and other tills can't connect over Wi-Fi, because offline mode and the licence checks need https or localhost.
+- **The kill switch belongs to whoever runs the server.** If a shop runs its own copy, the admin page (and the kill switch) is on the shop's computer, not yours. To control payments, shops must connect to a server you run.
+
 ## Updates: push once, every shop updates itself
 Shops never install anything and nobody visits them. There is one server (yours) and every till loads the app from it.
 
