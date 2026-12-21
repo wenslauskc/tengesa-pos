@@ -4,7 +4,7 @@
 import { PUBKEY } from './pubkey.js';
 import { kvGet, kvSet } from './db.js';
 
-export const APP_VERSION = '1.4.3';
+export const APP_VERSION = '1.4.4';
 const CHECKIN_EVERY = 60 * 1000;
 let pubKeyP;
 function pubKey() {
@@ -168,7 +168,7 @@ export function createLicense({ onChange }) {
       const r = await api('/api/link-device', { code, deviceId: await deviceId(), deviceName, ua: navigator.userAgent, appVersion: APP_VERSION });
       return adopt(r);
     },
-    async linkCode() { return api('/api/link-code', { shopId: L.shopId, deviceId: L.deviceId }); },
+    async linkCode() { return api('/api/link-code', { shopId: L.shopId, deviceId: L.deviceId, deviceKey: await kvGet('deviceKey') }); },
     async redeem(code) { return adopt(await api('/api/redeem', { shopId: L.shopId, deviceId: L.deviceId, code })); },
     async pay(opts) { return api('/api/pay', { shopId: L.shopId, deviceId: L.deviceId, ...opts }); },
     async payStatus(paymentId) {

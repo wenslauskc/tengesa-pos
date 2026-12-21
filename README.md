@@ -152,6 +152,26 @@ In Admin → **Settings**, set the plan prices (defaults: Starter $8, Business $
 ### 5. Back up these files
 `server/data/` holds everything. **`license-private.pem` matters most:** if you lose it, every shop's license stops validating and they all have to check in again. The server keeps 30 days of daily snapshots in `server/data/backups/`. Copy that folder off the server regularly.
 
+## Security
+
+What protects you and the shops (each item is covered by `npm test` or was attacked in testing):
+
+- **Licences can't be faked.** Each one is signed with your private key (ECDSA P-256), which never leaves your server. Changing even one character of a licence, for example to "paid for 30 years", makes the till reject it.
+- **Your admin can't be guessed.** The password is random, 12 characters, made at install. After 8 wrong tries an address is blocked for 10 minutes. A faked address header doesn't get around the block: the server only believes it when it comes from Caddy on the same machine.
+- **Shops can't see each other.** Every till has a secret key, and the server checks it on every sync. A key only works for its own shop.
+- **Joining a shop needs more than IDs.** A code for linking a new till can only be made with a real till's secret key, so the shop and till IDs printed on offline licences aren't enough. Wrong codes are rate-limited per address and across the whole server.
+- **The kill switch holds.** A switched-off shop can't sync, and its tills can't sign up for a fresh free trial. Each phone number gets one free trial.
+- **Fake payments don't count.** Paynow messages must carry Paynow's signature (hash) and the right amount.
+- **No injected code.** Every name (products, customers, shops) is shown as plain text. A strict Content-Security-Policy only lets the app's own script files run, and the pages can't be shown inside another website (clickjacking).
+- **Your private files can't be downloaded.** The signing key, admin password and `.env` are outside the web folders, and requests like `../` are refused. Requests larger than 8 MB are refused.
+
+Know the limits:
+
+- **Use a strong admin password on a real server.** `admin123` in `packaging/test.env` is for testing on your own laptop only.
+- **The kill switch works by locking.** Software that works offline has to run on the shop's own device. A skilled person who controls that computer could, in theory, change the app's files there so the lock screen never shows. They would still lose sync, updates, backups to your server and support, and they could not fake a licence. Every offline POS shares this limit.
+- **Staff PINs are 4 digits.** They stop the wrong person at the till, and wrong guesses are slowed down. They are not meant to stop someone who has full control of the device.
+- **Keep the server updated.** `install-server.sh` sets up the firewall. Run `apt upgrade` now and then.
+
 ## How till sync works
 - Every change is saved on the till first and put in a queue. When there's internet, the queue goes to your server and other tills' changes come back (about every 20 seconds, and straight away after a change). The top bar shows **Synced**, **N waiting** or **Offline**.
 - **Stock and debts never get overwritten.** Tills share stock movements and account entries, and each till adds them up. If two tills sell the last 3 loaves while offline, both sales count and stock shows −1, so the owner can see it.

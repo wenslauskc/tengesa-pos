@@ -32,7 +32,12 @@ const MIME = {
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.txt': 'text/plain',
 };
-const send = (res, status, body, headers = {}) => { res.writeHead(status, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', ...headers }); res.end(body); };
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+};
+const send = (res, status, body, headers = {}) => { res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', ...headers }); res.end(body); };
 
 function serveStatic(res, urlPath) {
   let rel = decodeURIComponent(urlPath).replace(/\\/g, '/');
@@ -45,7 +50,7 @@ function serveStatic(res, urlPath) {
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': ['.html', '.js', '.css', '.webmanifest'].includes(ext) ? 'no-cache' : 'public, max-age=86400',
-      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
     });
     fs.createReadStream(file).pipe(res);
   });

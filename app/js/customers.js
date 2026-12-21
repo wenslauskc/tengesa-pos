@@ -40,9 +40,10 @@ function rows() {
       <td><b>${esc(c.name)}</b>${c.notes ? `<div class="muted small">${esc(c.notes)}</div>` : ''}</td>
       <td>${esc(c.phone || '')}</td>
       <td class="r">${balanceTag(c.balance)}</td>
-      <td class="r">${c.balance > 0 && c.phone ? `<a class="btn small wa" target="_blank" href="${reminderLink(c)}" onclick="event.stopPropagation()">Remind</a>` : ''}</td>
+      <td class="r">${c.balance > 0 && c.phone ? `<a class="btn small wa" target="_blank" href="${reminderLink(c)}" data-stop>Remind</a>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="4" class="empty">No customers found.</td></tr>';
   $$('#c-rows tr[data-id]', root).forEach((r) => r.onclick = () => customerDetail(r.dataset.id));
+  $$('#c-rows [data-stop]', root).forEach((a) => a.onclick = (e) => e.stopPropagation());
 }
 
 export function balanceTag(b) {

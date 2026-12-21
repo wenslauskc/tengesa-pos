@@ -61,9 +61,19 @@ function addMonths(ts, months) {
   if (d.getDate() < day) d.setDate(0); // clamp e.g. Jan 31 + 1 month
   return d.getTime();
 }
+const SECURITY_HEADERS = {
+  // Only our own scripts can run (blocks injected code), and no other site may show our pages in a frame.
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  ...(PUBLIC_URL.startsWith('https:') ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+};
 function send(res, status, body, headers = {}) {
   const isObj = typeof body === 'object' && !Buffer.isBuffer(body);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'Content-Type': isObj ? 'application/json' : 'text/plain',
     'Cache-Control': 'no-store',
     ...headers,
@@ -85,7 +95,16 @@ async function readJson(req, limit) {
   if (!t) return {};
   try { return JSON.parse(t); } catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
 }
-const clientIp = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+// The real address of whoever is calling. X-Forwarded-For is only believed when the request comes from
+// a proxy on this same machine (Caddy), and then only the last entry, which that proxy added itself.
+// Anything else in that header is typed by the caller and could be faked to dodge the rate limits.
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+function clientIp(req) {
+  const peer = req.socket.remoteAddress || '';
+  const xff = req.headers['x-forwarded-for'];
+  if (xff && LOOPBACK.has(peer)) return String(xff).split(',').pop().trim() || peer;
+  return peer;
+}
 
 // simple fixed-window rate limiter
 const buckets = new Map();
@@ -227,12 +246,17 @@ const api = {
     const name = clean(b.businessName, 80);
     const phone = clean(b.phone, 20);
     if (!did || !name || !phone) return [400, { error: 'Business name, phone and device are required.' }];
+    // A till that belongs to a switched-off or unpaid shop can't just start a new free trial.
+    const digits = (x) => String(x || '').replace(/\D/g, '').replace(/^263/, '0');
+    const old = Object.values(db.shops).filter((s) => s.devices[did] || (digits(s.phone).length >= 9 && digits(s.phone) === digits(phone)));
+    const blocked = old.find((s) => s.devices[did] && !s.devices[did].revoked && lockReason(s, did));
+    if (blocked) return [403, { error: 'This till belongs to a shop that is switched off. Pay to switch it back on, or contact support.' }];
     const id = rid('S', 8);
     const t = now();
     const shop = {
       id, name, phone, owner: clean(b.ownerName, 80), email: clean(b.email, 120), city: clean(b.city, 60),
       type: clean(b.businessType, 40), plan: 'starter', status: 'active', isTrial: true,
-      paidUntil: t + db.settings.trialDays * DAY, createdAt: t, devices: {}, killEpoch: 0, notes: '',
+      paidUntil: t + (old.length ? 0 : db.settings.trialDays) * DAY, createdAt: t, devices: {}, killEpoch: 0, notes: old.length ? `No free trial: this phone or till already had shop ${old.map((s) => s.id).join(', ')}.` : '',
       lastCheckin: t, usage: {},
     };
     const { key } = registerDevice(shop, did, b);
@@ -272,8 +296,10 @@ const api = {
   // Owner generates a code on device #1 so device #2 can join the same shop.
   'POST /api/link-code': async (req) => {
     const b = await readJson(req);
-    const shop = db.shops[clean(b.shopId, 20)];
-    if (!shop || lockReason(shop, clean(b.deviceId, 64))) return [403, { error: 'Not allowed.' }];
+    // Needs this till's secret key, not just its IDs: the IDs are printed on offline licences.
+    const shop = deviceAuth(b);
+    if (!shop) return [401, { error: 'This till could not prove it belongs to the shop. Go online, wait a minute and try again.' }];
+    if (lockReason(shop, clean(b.deviceId, 64))) return [403, { error: 'Not allowed.' }];
     const code = String(crypto.randomInt(100000, 999999));
     shop.linkCode = { code, exp: now() + 15 * 60000 };
     store.save();
@@ -285,6 +311,7 @@ const api = {
     const b = await readJson(req);
     const code = clean(b.code, 10);
     const did = clean(b.deviceId, 64);
+    if (!rateLimit('link:all', 300, 600000)) return [429, { error: 'Too many attempts. Wait 10 minutes.' }];
     const shop = Object.values(db.shops).find((s) => s.linkCode && s.linkCode.code === code && s.linkCode.exp > now());
     if (!shop || !did) return [400, { error: 'Code is wrong or has expired.' }];
     const r = registerDevice(shop, did, b);
@@ -594,7 +621,7 @@ function serveStatic(req, res, root, urlPath) {
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': ['.html', '.js', '.css', '.webmanifest'].includes(ext) ? 'no-cache' : 'public, max-age=86400',
-      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
     });
     fs.createReadStream(file).pipe(res);
   });

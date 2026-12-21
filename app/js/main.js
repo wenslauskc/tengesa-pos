@@ -526,7 +526,8 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); wind
     lic.start(usage).then(() => { route(); sync.start(); });
   } catch (e) {
     console.error(e);
-    app.innerHTML = `<div class="setup"><div class="setup-card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p class="muted small">This app needs a modern browser (Chrome, Edge, Firefox or Safari) and must be opened over https.</p><button class="btn primary" onclick="location.reload()">Reload</button></div></div>`;
+    app.innerHTML = `<div class="setup"><div class="setup-card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p class="muted small">This app needs a modern browser (Chrome, Edge, Firefox or Safari) and must be opened over https.</p><button class="btn primary" id="boot-reload">Reload</button></div></div>`;
+    document.getElementById('boot-reload').onclick = () => location.reload();
   }
 })();
 

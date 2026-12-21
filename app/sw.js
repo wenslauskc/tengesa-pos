@@ -1,5 +1,5 @@
 // Offline support: the whole app is cached on the device. API calls always go to the network.
-const VERSION = 'tengesa-v1.4.3';
+const VERSION = 'tengesa-v1.4.4';
 const SHELL = [
   '/', '/index.html', '/css/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/js/main.js', '/js/db.js', '/js/util.js', '/js/state.js', '/js/license.js', '/js/pubkey.js', '/js/templates.js',

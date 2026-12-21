@@ -15,6 +15,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'tengesa-test-'));
 let proc, adminToken;
 
+let phoneN = 0;
+const phone = () => '07' + String(71000000 + ++phoneN); // each test shop its own number (one free trial per number)
 const post = async (p, body, token) => {
   const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
@@ -29,7 +31,7 @@ before(async () => {
 after(() => { proc.kill(); fs.rmSync(DATA, { recursive: true, force: true }); });
 
 test('license tokens verify with the published public key', async () => {
-  const r = await post('/api/register', { businessName: 'Test Shop', phone: '0771234567', deviceId: 'DTEST1' });
+  const r = await post('/api/register', { businessName: 'Test Shop', phone: phone(), deviceId: 'DTEST1' });
   assert.equal(r.status, 200);
   const src = await (await fetch(BASE + '/js/pubkey.js')).text();
   const jwk = JSON.parse(src.match(/=\s*(\{.*\});/)[1]);
@@ -43,7 +45,7 @@ test('license tokens verify with the published public key', async () => {
 });
 
 test('kill switch: suspended shop is locked at check-in, then restored', async () => {
-  const reg = await post('/api/register', { businessName: 'Kill Me', phone: '0771234567', deviceId: 'DKILL' });
+  const reg = await post('/api/register', { businessName: 'Kill Me', phone: phone(), deviceId: 'DKILL' });
   const shopId = reg.body.shopId;
   await post('/api/admin/shop', { shopId, action: 'suspend', message: 'Pay up' }, adminToken);
   let c = await post('/api/checkin', { shopId, deviceId: 'DKILL' });
@@ -57,7 +59,7 @@ test('kill switch: suspended shop is locked at check-in, then restored', async (
 });
 
 test('expired subscription locks; simulated payment unlocks', async () => {
-  const reg = await post('/api/register', { businessName: 'Late Payer', phone: '0771234567', deviceId: 'DLATE' });
+  const reg = await post('/api/register', { businessName: 'Late Payer', phone: phone(), deviceId: 'DLATE' });
   const shopId = reg.body.shopId;
   await post('/api/admin/shop', { shopId, action: 'expireNow' }, adminToken);
   const c = await post('/api/checkin', { shopId, deviceId: 'DLATE' });
@@ -77,7 +79,7 @@ test('expired subscription locks; simulated payment unlocks', async () => {
 });
 
 test('vouchers work once only', async () => {
-  const reg = await post('/api/register', { businessName: 'Voucher', phone: '0771234567', deviceId: 'DVOU' });
+  const reg = await post('/api/register', { businessName: 'Voucher', phone: phone(), deviceId: 'DVOU' });
   const v = await post('/api/admin/vouchers', { plan: 'business', months: 3, count: 1 }, adminToken);
   const code = v.body.codes[0];
   const r1 = await post('/api/redeem', { shopId: reg.body.shopId, deviceId: 'DVOU', code: code.toLowerCase() });
@@ -88,13 +90,13 @@ test('vouchers work once only', async () => {
 });
 
 test('device limit and device revoke', async () => {
-  const reg = await post('/api/register', { businessName: 'Two Tills', phone: '0771234567', deviceId: 'DMAIN' });
+  const reg = await post('/api/register', { businessName: 'Two Tills', phone: phone(), deviceId: 'DMAIN' });
   const shopId = reg.body.shopId;
-  const lc = await post('/api/link-code', { shopId, deviceId: 'DMAIN' });
+  const lc = await post('/api/link-code', { shopId, deviceId: 'DMAIN', deviceKey: reg.body.deviceKey });
   const denied = await post('/api/link-device', { code: lc.body.code, deviceId: 'DSECOND' });
   assert.equal(denied.status, 400, 'starter plan allows 1 device');
   await post('/api/admin/shop', { shopId, action: 'plan', plan: 'business' }, adminToken);
-  const lc2 = await post('/api/link-code', { shopId, deviceId: 'DMAIN' });
+  const lc2 = await post('/api/link-code', { shopId, deviceId: 'DMAIN', deviceKey: reg.body.deviceKey });
   const ok = await post('/api/link-device', { code: lc2.body.code, deviceId: 'DSECOND' });
   assert.equal(ok.body.ok, true);
   await post('/api/admin/shop', { shopId, action: 'revokeDevice', deviceId: 'DSECOND' }, adminToken);
@@ -112,7 +114,7 @@ test('admin API needs login', async () => {
 });
 
 test('offline license covers whole paid period', async () => {
-  const reg = await post('/api/register', { businessName: 'Rural', phone: '0771234567', deviceId: 'DRURAL' });
+  const reg = await post('/api/register', { businessName: 'Rural', phone: phone(), deviceId: 'DRURAL' });
   await post('/api/admin/shop', { shopId: reg.body.shopId, action: 'extend', months: 6 }, adminToken);
   const r = await post('/api/admin/shop', { shopId: reg.body.shopId, action: 'offlineLicense', deviceId: 'DRURAL' }, adminToken);
   const c = claims(r.body.license.split('~').pop());
@@ -131,7 +133,7 @@ test('paynow hash signs and verifies like Paynow', () => {
 });
 
 test('till sync: needs device key, newest edit wins, ledger entries are add-only, start fresh resets', async () => {
-  const reg = await post('/api/register', { businessName: 'Sync Shop', phone: '0771234567', deviceId: 'DSYNC1' });
+  const reg = await post('/api/register', { businessName: 'Sync Shop', phone: phone(), deviceId: 'DSYNC1' });
   const { shopId, deviceKey } = reg.body;
   assert.ok(deviceKey, 'register hands out a device key');
   const A = (changes, cursor = 0) => post('/api/sync', { shopId, deviceId: 'DSYNC1', deviceKey, cursor, changes });
@@ -150,4 +152,24 @@ test('till sync: needs device key, newest edit wins, ledger entries are add-only
   const after = await A([]);
   assert.equal(after.body.epoch, reset.body.epoch);
   assert.equal(after.body.changes.length, 0);
+});
+
+test('security: link codes need the till key, no repeat free trials, headers', async () => {
+  const reg = await post('/api/register', { businessName: 'Safe Shop', phone: '0775550001', deviceId: 'DSAFE' });
+  const { shopId, deviceKey } = reg.body;
+  // the shop and till IDs alone (printed on offline licences) must not be enough to join the shop
+  assert.equal((await post('/api/link-code', { shopId, deviceId: 'DSAFE' })).status, 401);
+  assert.equal((await post('/api/link-code', { shopId, deviceId: 'DSAFE', deviceKey: 'guess' })).status, 401);
+  assert.equal((await post('/api/link-code', { shopId, deviceId: 'DSAFE', deviceKey })).status, 200);
+  // same phone number again: a shop, but no second free trial
+  const again = await post('/api/register', { businessName: 'Safe Shop 2', phone: '+263 77 555 0001', deviceId: 'DSAFE2' });
+  assert.equal(again.status, 200);
+  assert.ok(again.body.shop.paidUntil <= Date.now() + 60000, 'no free trial the second time');
+  // a switched-off till cannot escape by signing up again
+  await post('/api/admin/shop', { shopId, action: 'suspend', message: 'pay' }, adminToken);
+  assert.equal((await post('/api/register', { businessName: 'Escape', phone: '0775550999', deviceId: 'DSAFE' })).status, 403);
+  // pages carry the anti-injection and anti-framing headers
+  const r = await fetch(BASE + '/');
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  assert.match(r.headers.get('content-security-policy'), /script-src 'self'/);
 });
