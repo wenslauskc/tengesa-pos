@@ -20,7 +20,13 @@ if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split("."
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs
 fi
-apt-get install -y caddy
+# Caddy is in Ubuntu 24.04; older releases get it from Caddy's own package repository.
+if ! apt-get install -y caddy; then
+  apt-get install -y debian-keyring debian-archive-keyring apt-transport-https gnupg
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
+  apt-get update -y && apt-get install -y caddy
+fi
 
 echo "==> Getting the code"
 id tengesa >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin tengesa
@@ -88,11 +94,21 @@ $DOMAIN {
 }
 CADDY
 
+# If the firewall is on, let web traffic and SSH in.
+if command -v ufw >/dev/null && grep -q "Status: active" <<<"$(ufw status)"; then ufw allow OpenSSH; ufw allow 80/tcp; ufw allow 443/tcp; fi
+
 systemctl daemon-reload
 systemctl enable --now tengesa tengesa-update.timer
 systemctl restart caddy
-sleep 2
+for _ in $(seq 1 20); do [ -f "$DATA/admin-password.txt" ] && break; sleep 1; done
+if ! systemctl is-active --quiet tengesa; then echo "The server did not start. See: journalctl -u tengesa -n 50"; exit 1; fi
+IP=$(curl -fsS -4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
+DNS=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}')
 echo
+if [ "$DNS" != "$IP" ]; then
+  echo "NOTE: $DOMAIN points to '${DNS:-nothing}', but this server is $IP."
+  echo "      Fix the domain's A record. HTTPS switches on by itself once it points here (can take up to an hour)."
+fi
 echo "Done. Open https://$DOMAIN (shops) and https://$DOMAIN/admin (you)."
 if [ -f "$DATA/admin-password.txt" ]; then echo "Admin password: $(cat "$DATA/admin-password.txt")"; fi
 echo "Updates: push to GitHub main. The server picks it up within 5 minutes; tills update themselves."
