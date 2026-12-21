@@ -29,6 +29,16 @@ THINGS TO TRY
  [ ] Reports and Cash-up (end of day).
  [ ] Colours: Settings -> Look & colours.
 
+OWNER vs CASHIER, APPROVALS AND PRODUCT CODES
+ [ ] As the owner you land on Home: today's sales, profit, debts, low stock and quick buttons.
+ [ ] Products: every sample product has a code (e.g. BAK-001). Add a product - press "Suggest" for a code.
+ [ ] Sell: type a code in the search box and press Enter. Type 3*BAK-001 to add three at once.
+ [ ] Products -> "Barcode labels": tick products and print labels (save as PDF if you have no printer).
+ [ ] Settings -> Staff & PINs: add a cashier and a manager. Use the switches to choose what each role can do.
+ [ ] Lock the till (padlock, bottom-left) and log in as the cashier. You only see the till.
+ [ ] As the cashier tap "% Discount" - it asks for a manager PIN. Enter the manager's PIN.
+ [ ] Open that sale under Sales: it shows who approved the discount.
+
 TEST THE KILL SWITCH
  [ ] Open the admin (http://localhost:8080/admin), click your shop, click "Suspend now".
  [ ] Go back to the till. Within about 1 minute it locks. (To see it instantly, refresh the page.)

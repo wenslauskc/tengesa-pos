@@ -9,6 +9,10 @@
 ## What's in it
 
 **For the shop (the POS app)**
+- **Back office for owners, simple till for staff.** The owner and managers get a Home dashboard (today's sales, profit, debts, low stock, best sellers, quick actions) and the full back office. Cashiers get just the till.
+- **You choose what each role can do:** discounts, price changes, removing items, credit sales, refunds, expenses, products, stock, reports. When a cashier isn't allowed, a manager can **approve it on the spot with their PIN**, and the approval is saved on the sale.
+- **Product codes:** type your own codes or let the app suggest them (BAK-001, DAI-002… or 1001, 1002…). Type a code on the Sell screen to add the item, or `3*BAK-001` for three. Codes are in CSV import/export.
+- **Print barcode labels** (Code 128) with name and price, on A4 label sheets, a label printer or a receipt printer, then scan them with any barcode scanner.
 - **Works offline.** Data is stored on the device and the app installs from the browser, so a lost signal doesn't stop sales.
 - **Multi-currency selling.** Prices are set in USD and customers can pay in USD, ZiG or Rand at the shop's own rate. One sale can mix payments, e.g. $5 cash + ZiG 100 + EcoCash.
 - **Payment methods:** cash, EcoCash, swipe/card, InnBucks, OneMoney, bank transfer, on account (credit) and store credit.
@@ -21,7 +25,7 @@
 - **Expenses** (rent, ZESA, transport…) feed into net profit.
 - **Reports:** sales, gross profit, net profit, best sellers, sales by payment method, cashier and category, plus CSV export.
 - **Cash-up:** count the drawer in each currency at end of day, see whether it's over or short, print a Z-report.
-- **Staff PINs** with Owner / Manager / Cashier roles, so cashiers can't see profit or change settings.
+- **Staff PINs** with Owner / Manager / Cashier roles.
 - **Hold sales, refunds, discounts, and quick items** (selling something that isn't in the product list).
 - **12 business templates** with starter products: tuckshop, grocery, hardware, pharmacy, salon, restaurant, clothing, butchery, bottle store, agro-dealer, electronics, services.
 - **Tills share one shop.** Link a second (or tenth) till and they share products, prices, customers, debts, staff and sales. Each till keeps working offline; when the internet comes back they catch up. Two tills selling the same item offline both count correctly, and cash-up stays per till.
@@ -146,6 +150,9 @@ app/                 POS app (plain HTML/CSS/JS, no build step)
   js/license.js      offline license checks + check-in (kill switch client)
   js/db.js           on-device storage (IndexedDB) + sync queue
   js/sync.js         till-to-till sync
+  js/home.js         owner dashboard
+  js/approve.js      manager PIN approval
+  js/codes.js        product codes, barcodes, labels
   js/...             products/stock, customers, reports, settings
   sw.js              offline caching
 server/

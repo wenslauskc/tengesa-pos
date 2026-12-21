@@ -1,3 +1,4 @@
+import { approve } from './approve.js';
 import * as db from './db.js';
 import { S, money, moneyIn, curs, cur, baseCur, toBase, productById, customerById, can } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, toCents, fmtDate, fmtTime, fmtDateTime, startOfDay, isoDay, DAY } from './util.js';
@@ -42,17 +43,18 @@ export async function renderSales(el) {
   draw();
 }
 
-function saleDetail(sale, refresh) {
+export function saleDetail(sale, refresh) {
   const cust = customerById(sale.customerId);
   const m = modal(`<div class="modal-head"><h3>Receipt ${esc(sale.no)}</h3><button class="btn ghost" data-close>✕</button></div>
     <div class="modal-body">
-      ${sale.status === 'refunded' ? `<div class="warn-box">Refunded ${fmtDateTime(sale.refundedAt)} by ${esc(sale.refundBy)}${sale.refundReason ? ' — ' + esc(sale.refundReason) : ''}</div>` : ''}
+      ${sale.status === 'refunded' ? `<div class="warn-box">Refunded ${fmtDateTime(sale.refundedAt)} by ${esc(sale.refundBy)}${sale.refundApprovedBy ? ` (approved by ${esc(sale.refundApprovedBy)})` : ''}${sale.refundReason ? ' — ' + esc(sale.refundReason) : ''}</div>` : ''}
+      ${sale.approvals && sale.approvals.length ? `<div class="approvals"><b>Manager approvals</b>${sale.approvals.map((a) => `<div>🔐 ${esc(a.action)} <span class="muted">· ${esc(a.by)}</span></div>`).join('')}</div>` : ''}
       <div class="receipt-preview">${receiptHTML(sale)}</div>
     </div>
     <div class="modal-foot wrap">
       <button class="btn" data-print>🖨 Print</button><button class="btn wa" data-wa>WhatsApp</button>
       <span class="spacer"></span>
-      ${sale.status === 'done' && can('refund') ? '<button class="btn danger" data-refund>↩ Refund</button>' : ''}
+      ${sale.status === 'done' ? `<button class="btn danger" data-refund>${can('refund') ? '' : '🔐 '}↩ Refund</button>` : ''}
     </div>`);
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
@@ -61,6 +63,9 @@ function saleDetail(sale, refresh) {
     const reason = prompt('Reason for refund (e.g. faulty item, wrong item):');
     if (reason === null) return;
     if (!(await confirmBox(`Refund ${money(sale.total)}? Stock will be returned and the sale cancelled.`, { danger: true, ok: 'Refund' }))) return;
+    const by = await approve('refund', `Refund ${money(sale.total)}`);
+    if (!by) return;
+    if (by.id !== S.user.id) sale.refundApprovedBy = by.name;
     await refundSale(sale, reason);
     m.close();
     toast('Sale refunded');

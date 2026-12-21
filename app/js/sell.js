@@ -7,6 +7,7 @@ import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtNum, 
 import { PAYMENT_METHODS } from './templates.js';
 import { receiptHTML, printReceipt, whatsappReceipt, qtyStr } from './receipt.js';
 import { pickCustomer } from './customers.js';
+import { approve, noteApproval } from './approve.js';
 
 let root;
 const NOTES = { USD: [1, 2, 5, 10, 20, 50, 100], ZiG: [10, 20, 50, 100, 200, 500], ZAR: [10, 20, 50, 100, 200] };
@@ -17,7 +18,7 @@ export function renderSell(el) {
   <div class="sell ${S.sell.showCart ? 'show-cart' : ''}">
     <section class="catalog">
       <div class="search-row">
-        <input id="sell-q" class="input search" placeholder="🔍 Search or scan barcode…" autocomplete="off" value="${esc(S.sell.q)}">
+        <input id="sell-q" class="input search" placeholder="🔍 Search, type a code or scan a barcode…" autocomplete="off" value="${esc(S.sell.q)}">
         <button class="btn" id="btn-custom" title="Sell an item not in your list">+ Quick item</button>
       </div>
       <div class="chips" id="cat-chips"></div>
@@ -38,14 +39,22 @@ export function renderSell(el) {
 }
 
 // Barcode scanners type fast and press Enter. Exact barcode/code match adds straight to cart.
-function scanOrPick(code) {
-  if (!code) return;
-  const lc = code.toLowerCase();
-  const exact = S.products.find((p) => p.active !== false && p.barcode && p.barcode.toLowerCase() === lc);
-  const list = filtered();
+// Type "3*BAK-001" (or "3x…") to add three at once.
+export function findByCode(code) {
+  const lc = String(code || '').trim().toLowerCase();
+  if (!lc) return null;
+  return S.products.find((p) => p.active !== false && ((p.barcode && p.barcode.toLowerCase() === lc) || (p.code && p.code.toLowerCase() === lc))) || null;
+}
+function scanOrPick(input) {
+  if (!input) return;
+  const mult = input.match(/^(\d+(?:\.\d+)?)\s*[*xX]\s*(.+)$/);
+  const qty = mult ? parseFloat(mult[1]) : 1;
+  const code = mult ? mult[2].trim() : input;
+  const exact = findByCode(code);
+  const list = mult ? [] : filtered();
   const p = exact || (list.length === 1 ? list[0] : null);
-  if (p) {
-    addToCart(p);
+  if (p && qty > 0) {
+    addToCart(p, qty);
     S.sell.q = '';
     $('#sell-q', root).value = '';
     drawGrid();
@@ -56,7 +65,7 @@ function filtered() {
   const q = S.sell.q.toLowerCase().trim();
   return S.products.filter((p) => p.active !== false
     && (S.sell.cat === 'All' || (p.category || 'General') === S.sell.cat)
-    && (!q || p.name.toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q)));
+    && (!q || p.name.toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q)));
 }
 
 function drawChips() {
@@ -77,6 +86,7 @@ function drawGrid() {
     const out = p.trackStock && p.stock <= 0;
     return `<button class="tile ${out ? 'out' : ''}" data-id="${p.id}" style="--tile:${catColor(p.category || 'General')}">
       <span class="tile-name">${esc(p.name)}</span>
+      ${p.code && S.settings.showCodes !== false ? `<span class="tile-code">${esc(p.code)}</span>` : ''}
       <span class="tile-price">${money(p.price)}${p.unit && p.unit !== 'each' ? `<small>/${esc(p.unit)}</small>` : ''}</span>
       ${p.trackStock ? `<span class="tile-stock ${out ? 'bad' : isLow(p) ? 'warn' : ''}">${out ? 'Out' : qtyStr(p.stock)}</span>` : ''}
     </button>`;
@@ -158,7 +168,7 @@ function drawCart(flashPid) {
       <div class="tot-row total"><span>Total</span><span>${money(t.total)}</span></div>
       ${curs().length > 1 ? `<div class="alt-tot">${curs().slice(1).map((x) => money(t.total, x.code)).join(' · ')}</div>` : ''}
       <div class="cart-actions">
-        <button class="btn" id="cart-disc" ${can('discount') ? '' : 'disabled'}>% Discount</button>
+        <button class="btn" id="cart-disc" ${S.cart.lines.length ? '' : 'disabled'}>${can('discount') ? '' : '🔐 '}% Discount</button>
         <button class="btn" id="cart-hold" ${S.cart.lines.length ? '' : 'disabled'}>Hold</button>
         <button class="btn danger-ghost" id="cart-clear" ${S.cart.lines.length ? '' : 'disabled'}>✕ Clear</button>
       </div>
@@ -171,14 +181,21 @@ function drawCart(flashPid) {
     if (id !== undefined) { S.cart.customerId = id; drawCart(); }
   };
   $('#cart-held', cart).onclick = showHeld;
-  $('#cart-disc', cart).onclick = cartDiscount;
+  $('#cart-disc', cart).onclick = async () => { const by = await approve('discount', 'Give a discount'); if (by) cartDiscount(by); };
   $('#cart-hold', cart).onclick = holdSale;
-  $('#cart-clear', cart).onclick = async () => { if (await confirmBox('Clear this sale?', { ok: 'Clear', danger: true })) { S.cart = newCart(); drawCart(); } };
+  $('#cart-clear', cart).onclick = async () => {
+    if (!(await confirmBox('Cancel this whole sale?', { ok: 'Cancel sale', danger: true }))) return;
+    if (!(await approve('voidItems', 'Cancel a sale'))) return;
+    S.cart = newCart(); drawCart();
+  };
   $('#cart-pay', cart).onclick = () => checkout();
   $$('.line', cart).forEach((row) => {
     const l = S.cart.lines.find((x) => x.key === row.dataset.key);
     $('[data-inc]', row).onclick = () => { const p = productById(l.pid); if (p) addToCart(p); else { l.qty++; drawCart(); } };
-    $('[data-dec]', row).onclick = () => {
+    $('[data-dec]', row).onclick = async () => {
+      const by = await approve('voidItems', 'Remove items from a sale');
+      if (!by) return;
+      noteApproval(S.cart, by, `Removed ${l.name}`);
       l.qty = Math.round((l.qty - 1) * 1000) / 1000;
       if (l.qty <= 0) S.cart.lines = S.cart.lines.filter((x) => x !== l);
       drawCart();
@@ -188,34 +205,59 @@ function drawCart(flashPid) {
   });
 }
 
-function editLine(l) {
-  const priceEdit = can('editPrice');
-  const discEdit = can('discount');
+function editLine(l, unlockedBy = null) {
+  const priceEdit = can('editPrice') || !!unlockedBy;
+  const discEdit = can('discount') || !!unlockedBy;
+  const locked = !priceEdit || !discEdit;
   const m = modal(`<div class="modal-head"><h3>${esc(l.name)}</h3></div>
     <form class="modal-body form">
       <label>Quantity${l.unit !== 'each' ? ` (${esc(l.unit)})` : ''}<input class="input big" name="qty" type="number" step="any" min="0" value="${l.qty}" inputmode="decimal" autofocus></label>
-      <label>Unit price<input class="input" name="price" type="number" step="0.01" min="0" value="${fmtNum(l.price).replace(/,/g, '')}" ${priceEdit ? '' : 'disabled'}></label>
-      <label>Line discount (amount)<input class="input" name="disc" type="number" step="0.01" min="0" value="${l.disc ? (l.disc / 100).toFixed(2) : ''}" placeholder="0.00" ${discEdit ? '' : 'disabled'}></label>
+      <div class="row">
+        <label class="grow">Unit price<input class="input" name="price" type="number" step="0.01" min="0" value="${(l.price / 100).toFixed(2)}" ${priceEdit ? '' : 'disabled'}></label>
+        <label class="grow">Line discount<input class="input" name="disc" type="number" step="0.01" min="0" value="${l.disc ? (l.disc / 100).toFixed(2) : ''}" placeholder="0.00" ${discEdit ? '' : 'disabled'}></label>
+      </div>
+      ${locked ? '<button type="button" class="btn small" data-unlock>🔐 Manager: unlock price & discount</button>' : ''}
+      ${unlockedBy && unlockedBy.id !== S.user.id ? `<div class="ok-box small">Unlocked by ${esc(unlockedBy.name)}</div>` : ''}
     </form>
     <div class="modal-foot"><button class="btn danger-ghost" data-del>Remove</button><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button></div>`);
   const f = $('form', m.el);
-  const save = (e) => {
+  const save = async (e) => {
     e && e.preventDefault();
     const qty = parseFloat(f.qty.value);
-    if (!(qty > 0)) { S.cart.lines = S.cart.lines.filter((x) => x !== l); }
+    const newQty = qty > 0 ? Math.round(qty * 1000) / 1000 : 0;
+    if (newQty < l.qty) {
+      const by = await approve('voidItems', 'Remove items from a sale');
+      if (!by) return;
+      noteApproval(S.cart, by, `Reduced ${l.name}`);
+    }
+    if (!newQty) { S.cart.lines = S.cart.lines.filter((x) => x !== l); }
     else {
-      l.qty = Math.round(qty * 1000) / 1000;
+      const oldPrice = l.price, oldDisc = l.disc || 0;
+      l.qty = newQty;
       if (priceEdit) l.price = toCents(f.price.value);
       if (discEdit) l.disc = Math.min(toCents(f.disc.value), Math.round(l.qty * l.price));
+      if (unlockedBy && l.price !== oldPrice) noteApproval(S.cart, unlockedBy, `Price of ${l.name} ${money(oldPrice)} → ${money(l.price)}`);
+      if (unlockedBy && (l.disc || 0) !== oldDisc && l.disc) noteApproval(S.cart, unlockedBy, `Discount ${money(l.disc)} on ${l.name}`);
     }
     m.close(); drawCart();
   };
   f.onsubmit = save;
   $('[data-ok]', m.el).onclick = save;
-  $('[data-del]', m.el).onclick = () => { S.cart.lines = S.cart.lines.filter((x) => x !== l); m.close(); drawCart(); };
+  const un = $('[data-unlock]', m.el);
+  if (un) un.onclick = async () => {
+    const need = [!priceEdit && 'editPrice', !discEdit && 'discount'].filter(Boolean);
+    const by = await approve(need, 'Change price or give a discount');
+    if (by) { m.close(); editLine(l, by); }
+  };
+  $('[data-del]', m.el).onclick = async () => {
+    const by = await approve('voidItems', 'Remove items from a sale');
+    if (!by) return;
+    noteApproval(S.cart, by, `Removed ${l.name}`);
+    S.cart.lines = S.cart.lines.filter((x) => x !== l); m.close(); drawCart();
+  };
 }
 
-function cartDiscount() {
+function cartDiscount(by) {
   const t = cartTotals();
   const m = modal(`<div class="modal-head"><h3>Discount on whole sale</h3></div>
     <form class="modal-body form">
@@ -231,6 +273,7 @@ function cartDiscount() {
     e && e.preventDefault();
     const pct = parseFloat(f.pct.value);
     S.cart.discount = pct > 0 ? Math.round(t.subtotal * Math.min(pct, 100) / 100) : toCents(f.amt.value);
+    if (S.cart.discount) noteApproval(S.cart, by, `Discount ${money(Math.min(S.cart.discount, t.subtotal))} on sale`);
     m.close(); drawCart();
   };
   f.onsubmit = go;
@@ -270,6 +313,7 @@ function showHeld() {
   });
   $$('[data-drop]', m.el).forEach((b) => b.onclick = async () => {
     if (!(await confirmBox('Delete this held sale?', { danger: true, ok: 'Delete' }))) return;
+    if (!(await approve('voidItems', 'Delete a held sale'))) return;
     S.held = S.held.filter((x) => x.id !== b.dataset.drop);
     await db.del('held', b.dataset.drop);
     m.close(); drawCart();
@@ -329,7 +373,7 @@ export function checkout() {
           ${!done ? `
           <div class="seg">${curs().map((x) => `<button class="${x.code === st.currency ? 'on' : ''}" data-cur="${x.code}">${esc(x.code)}</button>`).join('')}</div>
           <div class="methods">${PAYMENT_METHODS.filter((pm) => pm.id !== 'storecredit' || (cust && cust.balance < 0)).map((pm) => `
-            <button class="method ${pm.id === st.method ? 'on' : ''}" data-method="${pm.id}"><span>${pm.icon}</span>${esc(pm.label)}</button>`).join('')}</div>
+            <button class="method ${pm.id === st.method ? 'on' : ''}" data-method="${pm.id}"><span>${pm.icon}</span>${pm.id === 'account' && !can('credit') && !st.creditBy ? '🔐 ' : ''}${esc(pm.label)}</button>`).join('')}</div>
           ${(st.method === 'account' || st.method === 'storecredit') && !cust ? `<div class="warn-box">Choose a customer for ${st.method === 'account' ? 'credit sales' : 'store credit'}. <button class="btn small" data-cust>Pick customer</button></div>` : ''}
           ${st.method === 'cash' ? `<div class="notes">
             <button class="note exact" data-exact>Exact</button>
@@ -358,7 +402,13 @@ export function checkout() {
     $('[data-x]', box).onclick = m.close;
     $$('[data-cur]', box).forEach((b) => b.onclick = () => { st.currency = b.dataset.cur; draw(); });
     $$('[data-ccur]', box).forEach((b) => b.onclick = () => { st.changeCur = b.dataset.ccur; draw(); });
-    $$('[data-method]', box).forEach((b) => b.onclick = () => {
+    $$('[data-method]', box).forEach((b) => b.onclick = async () => {
+      if (b.dataset.method === 'account' && !can('credit') && !st.creditBy) {
+        const by = await approve('credit', 'Sell on credit');
+        if (!by) return;
+        st.creditBy = by;
+        noteApproval(S.cart, by, 'Credit sale');
+      }
       st.method = b.dataset.method;
       draw();
       if (st.method !== 'cash') { const inp = $('[name=amt]', box); if (inp) inp.select(); }
@@ -409,6 +459,7 @@ async function completeSale(t, st) {
     change: changeBase && !st.changeToCredit ? { currency: st.changeCur, amount: convert(changeBase, st.changeCur), base: changeBase } : null,
     changeToCredit: changeBase && st.changeToCredit ? changeBase : 0,
     status: 'done', note: S.cart.note || '',
+    approvals: (S.cart.approvals || []).map(({ action, by, ts }) => ({ action, by, ts })),
   };
   const touched = [];
   const moves = [];

@@ -62,7 +62,11 @@ export function modal(html, { wide = false, onClose, dismissable = true } = {}) 
   wrap.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog">${html}</div>`;
   document.body.appendChild(wrap);
   const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); onClose && onClose(); };
-  const onKey = (e) => { if (e.key === 'Escape' && dismissable) close(); };
+  const onKey = (e) => {
+    if (e.key !== 'Escape' || !dismissable) return;
+    const all = document.querySelectorAll('.modal-wrap');
+    if (all[all.length - 1] === wrap) { e.stopImmediatePropagation(); close(); } // only the top window closes
+  };
   document.addEventListener('keydown', onKey);
   if (dismissable) wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
   wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));

@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
   receiptFooter: 'Thank you for shopping with us!', receiptHeader: '',
   currencies: DEFAULT_CURRENCIES, taxRate: 0, taxInclusive: true, printerWidth: 58, autoPrint: false,
   autoLockMin: 0, allowNegativeStock: true, cashierCanEditPrice: false, cashierCanDiscount: false,
-  lowStockDefault: 5, requireCustomerForCredit: true, theme: 'midnight',
+  lowStockDefault: 5, requireCustomerForCredit: true, theme: 'midnight', perms: null, codePrefix: 'auto', showCodes: true,
 };
 
 export const THEMES = {
@@ -33,7 +33,7 @@ export const S = {
   sell: { cat: 'All', q: '', showCart: false },
 };
 
-export function newCart() { return { lines: [], customerId: null, discount: 0, note: '' }; }
+export function newCart() { return { lines: [], customerId: null, discount: 0, note: '', approvals: [] }; }
 
 export async function loadAll() {
   S.settings = { ...DEFAULT_SETTINGS, ...(await db.kvGet('settings', {})) };
@@ -69,19 +69,54 @@ export function moneyAll(baseCents) {
 }
 
 // ---- roles & permissions ----
+// The owner can do everything. What managers and cashiers may do is chosen by the owner
+// (Settings → Staff & PINs). A cashier can still do a blocked action if a manager approves it with their PIN.
 export const ROLES = { owner: 'Owner', manager: 'Manager', cashier: 'Cashier' };
-const PERMS = {
-  cashier: ['sell', 'sales', 'customers', 'cashup'],
-  manager: ['sell', 'sales', 'customers', 'cashup', 'products', 'stock', 'expenses', 'reports', 'refund', 'discount', 'editPrice', 'salesAll'],
+export const PERM_GROUPS = [
+  { title: 'At the till', items: [
+    ['discount', 'Give discounts'],
+    ['editPrice', 'Change prices at the till'],
+    ['voidItems', 'Remove items or cancel a sale'],
+    ['credit', 'Sell on credit (on account)'],
+    ['refund', 'Refund sales'],
+    ['salesAll', 'See everyone\'s sales, not just their own'],
+    ['cashup', 'Do the cash-up'],
+  ] },
+  { title: 'Back office', items: [
+    ['reports', 'Dashboard, reports and profit'],
+    ['products', 'Add and edit products, prices and codes'],
+    ['stock', 'Receive and adjust stock'],
+    ['expenses', 'Record expenses'],
+    ['customers', 'Customers and debt payments'],
+  ] },
+];
+export const PERM_LABEL = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items));
+// Actions a manager can approve for a cashier at the till.
+export const APPROVABLE = ['discount', 'editPrice', 'voidItems', 'credit', 'refund'];
+const ALL_PERMS = PERM_GROUPS.flatMap((g) => g.items.map(([k]) => k));
+export const DEFAULT_PERMS = {
+  manager: [...ALL_PERMS],
+  cashier: ['voidItems', 'credit', 'customers', 'cashup'],
 };
-export function can(p) {
-  const u = S.user;
-  if (!u) return false;
-  if (u.role === 'owner') return true;
-  if (p === 'editPrice' && S.settings.cashierCanEditPrice) return true;
-  if (p === 'discount' && S.settings.cashierCanDiscount) return true;
-  return (PERMS[u.role] || []).includes(p);
+export function rolePerms(role) {
+  const saved = S.settings.perms && S.settings.perms[role];
+  if (saved) return saved;
+  const d = [...(DEFAULT_PERMS[role] || [])];
+  // carry over the two older on/off settings
+  if (role === 'cashier' && S.settings.cashierCanDiscount) d.push('discount');
+  if (role === 'cashier' && S.settings.cashierCanEditPrice) d.push('editPrice');
+  return d;
 }
+export function roleCan(role, p) {
+  if (role === 'owner') return true;
+  if (p === 'sell') return true;
+  if (p === 'settings') return false;
+  return rolePerms(role).includes(p);
+}
+export function can(p) {
+  return !!S.user && roleCan(S.user.role, p);
+}
+export const isBackOffice = (u = S.user) => !!u && (u.role === 'owner' || roleCan(u.role, 'reports'));
 
 // ---- cart maths ----
 export function lineTotal(l) { return Math.round(l.qty * l.price) - (l.disc || 0); }

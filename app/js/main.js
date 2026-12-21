@@ -1,5 +1,7 @@
 import * as db from './db.js';
-import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme } from './state.js';
+import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme, isBackOffice } from './state.js';
+import { renderHome } from './home.js';
+import { nextCode } from './codes.js';
 import { $, $$, esc, uid, toast, modal, startOfDay, DAY, whatsappLink, fmtDate } from './util.js';
 import { createLicense, LOCK_TEXT } from './license.js';
 import { createSync } from './sync.js';
@@ -13,16 +15,18 @@ import { renderSettings, setLicense, setSync, editUser, hashPin, payFlow, vouche
 
 const app = document.getElementById('app');
 const NAV = [
-  { id: 'sell', label: 'Sell', icon: '🛒', perm: 'sell', render: renderSell },
-  { id: 'sales', label: 'Sales', icon: '🧾', perm: 'sales', render: renderSales },
-  { id: 'products', label: 'Products', icon: '📦', perm: 'products', render: renderProducts },
-  { id: 'stock', label: 'Stock', icon: '🏬', perm: 'stock', render: renderStock },
-  { id: 'customers', label: 'Customers', icon: '👥', perm: 'customers', render: renderCustomers },
-  { id: 'expenses', label: 'Expenses', icon: '💸', perm: 'expenses', render: renderExpenses },
-  { id: 'reports', label: 'Reports', icon: '📊', perm: 'reports', render: renderReports },
-  { id: 'cashup', label: 'Cash-up', icon: '💰', perm: 'cashup', render: renderCashup },
-  { id: 'settings', label: 'Settings', icon: '⚙️', perm: 'settings', render: renderSettings },
+  { id: 'home', label: 'Home', icon: '🏠', perm: 'reports', group: 'top', render: renderHome },
+  { id: 'sell', label: 'Sell', icon: '🛒', perm: 'sell', group: 'till', render: renderSell },
+  { id: 'sales', label: 'Sales', icon: '🧾', perm: 'sell', group: 'till', render: renderSales },
+  { id: 'customers', label: 'Customers', icon: '👥', perm: 'customers', group: 'till', render: renderCustomers },
+  { id: 'cashup', label: 'Cash-up', icon: '💰', perm: 'cashup', group: 'till', render: renderCashup },
+  { id: 'products', label: 'Products', icon: '📦', perm: 'products', group: 'office', render: renderProducts },
+  { id: 'stock', label: 'Stock', icon: '🏬', perm: 'stock', group: 'office', render: renderStock },
+  { id: 'expenses', label: 'Expenses', icon: '💸', perm: 'expenses', group: 'office', render: renderExpenses },
+  { id: 'reports', label: 'Reports', icon: '📊', perm: 'reports', group: 'office', render: renderReports },
+  { id: 'settings', label: 'Settings', icon: '⚙️', perm: 'settings', group: 'office', render: renderSettings },
 ];
+const GROUP_TITLE = { till: 'Till', office: 'Back office' };
 
 const lic = createLicense({ onChange: () => { route(); if (lic.state.status === 'ok') sync.syncNow(); } });
 setLicense(lic);
@@ -194,9 +198,12 @@ async function finishLocalSetup(st, pin) {
   await db.put('users', owner);
   if (st.samples) {
     const items = BUSINESS_TYPES[st.type].items;
+    const taken = new Set();
     await db.tx(['products'], (w) => {
-      for (const [name, category, price, cost, unit, stock] of items) {
-        w.put('products', { id: uid('p'), name, category, price: Math.round(price * 100), cost: Math.round(cost * 100), unit, trackStock: stock !== null, stock: stock ?? 0, lowStock: null, barcode: '', active: true, createdAt: Date.now() });
+      for (const [name, category, price, cost, unit, stock] of [...items].sort((x, y) => x[1].localeCompare(y[1]))) {
+        const code = nextCode(category, taken);
+        taken.add(code);
+        w.put('products', { id: uid('p'), name, category, code, price: Math.round(price * 100), cost: Math.round(cost * 100), unit, trackStock: stock !== null, stock: stock ?? 0, lowStock: null, barcode: '', active: true, createdAt: Date.now() });
       }
     });
   }
@@ -292,18 +299,22 @@ function renderLock() {
 
 // ------------------------------------------------------------------ LOGIN
 let pinFails = 0, pinBlockedUntil = 0;
+let clockTimer;
 function renderLogin(selectedId) {
   const users = S.users.filter((u) => u.active !== false);
   const sel = users.find((u) => u.id === selectedId) || (users.length === 1 ? users[0] : null);
   let pin = '';
   app.innerHTML = `<div class="setup login"><div class="setup-card">
     <div class="hero-logo">T</div><h2>${esc(S.settings.bizName)}</h2>
-    ${!sel ? `<p class="muted">Who is selling?</p><div class="user-grid">${users.map((u) => `<button class="user-tile" data-u="${u.id}"><span class="avatar big">${esc(u.name[0] || '?')}</span>${esc(u.name)}<small>${ROLES[u.role]}</small></button>`).join('')}</div>`
-    : `<div class="who"><span class="avatar big">${esc(sel.name[0])}</span><b>${esc(sel.name)}</b>${users.length > 1 ? '<button class="btn ghost small" id="l-switch">Change</button>' : ''}</div>
+    <div class="login-clock" id="l-clock"></div>
+    ${!sel ? `<p class="muted center">Who is working?</p><div class="user-grid">${users.map((u) => `<button class="user-tile" data-u="${u.id}"><span class="avatar big role-${u.role}">${esc(u.name[0] || '?')}</span>${esc(u.name)}<small>${ROLES[u.role]}</small></button>`).join('')}</div>`
+    : `<div class="who"><span class="avatar big role-${sel.role}">${esc(sel.name[0])}</span><span class="who-name"><b>${esc(sel.name)}</b><small class="muted">${ROLES[sel.role]} · ${isBackOffice(sel) ? 'Back office' : 'Till'}</small></span>${users.length > 1 ? '<button class="btn ghost small" id="l-switch">Change</button>' : ''}</div>
        <div class="pin-dots" id="dots">${'<i></i>'.repeat(4)}</div>
        <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}</div>
        <button class="btn primary big block" id="l-ok">Open till</button>`}
   </div></div>`;
+  const clock = () => { const c = $('#l-clock', app); if (!c) return clearInterval(clockTimer); c.textContent = new Date().toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  clearInterval(clockTimer); clockTimer = setInterval(clock, 15000); clock();
   $$('[data-u]', app).forEach((b) => b.onclick = () => renderLogin(b.dataset.u));
   if (!sel) return;
   const sw = $('#l-switch', app);
@@ -346,6 +357,7 @@ function navItems() { return NAV.filter((n) => can(n.perm)); }
 function renderShell() {
   document.onkeydown = sellKeyHandler;
   const items = navItems();
+  const office = isBackOffice();
   const mobileMain = items.slice(0, 4);
   app.innerHTML = `<div class="shell">
     <header class="top">
@@ -354,16 +366,21 @@ function renderShell() {
         <span id="sync" class="sync-badge"></span>
         <span id="net" class="net"></span>
         <button class="chip sub-chip" id="sub-chip"></button>
-        <button class="user-btn" id="user-btn"><span class="avatar">${esc(S.user.name[0])}</span><span class="hide-sm">${esc(S.user.name)}</span></button>
+        <button class="user-btn" id="user-btn"><span class="avatar role-${S.user.role}">${esc(S.user.name[0])}</span><span class="hide-sm">${esc(S.user.name)}</span></button>
       </div>
     </header>
     <div id="banners"></div>
-    <nav class="side"><div class="side-brand"><span class="logo">T</span>Tengesa POS</div>${items.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}</nav>
+    <nav class="side"><div class="side-brand"><span class="logo">T</span><span>Tengesa POS<small>${office ? 'Back office' : 'Till'}</small></span></div>
+      ${['top', 'till', 'office'].map((g) => { const its = items.filter((n) => n.group === g); return its.length ? `${office && GROUP_TITLE[g] ? `<div class="side-sec">${GROUP_TITLE[g]}</div>` : ''}${its.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}` : ''; }).join('')}
+      <div class="side-foot"><button class="side-user" id="side-user"><span class="avatar role-${S.user.role}">${esc(S.user.name[0])}</span><span><b>${esc(S.user.name)}</b><small>${ROLES[S.user.role]}</small></span></button><button class="side-lock" id="side-lock" title="Lock till / switch user">🔒</button></div>
+    </nav>
     <main id="main"></main>
     <nav class="bottom">${mobileMain.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}
       ${items.length > 4 ? '<a href="#" id="more-btn"><span>☰</span>More</a>' : ''}</nav>
   </div>`;
   $('#user-btn', app).onclick = userMenu;
+  $('#side-user', app).onclick = userMenu;
+  $('#side-lock', app).onclick = lockTill;
   $('#sub-chip', app).onclick = () => { if (S.user.role === 'owner') { location.hash = '#settings'; renderSettings($('#main'), 'subscription'); } };
   const more = $('#more-btn', app);
   if (more) more.onclick = (e) => {
@@ -372,7 +389,7 @@ function renderShell() {
     $$('a', m.el).forEach((a) => a.addEventListener('click', () => m.close()));
   };
   const want = location.hash.slice(1);
-  navigate(items.some((n) => n.id === want) ? want : 'sell');
+  navigate(items.some((n) => n.id === want) ? want : office ? 'home' : 'sell');
   updateTopbar();
 }
 
@@ -450,6 +467,8 @@ function help() {
     <div class="modal-body help">
       <h4>Selling</h4><ul><li>Tap products or scan barcodes — a USB/Bluetooth scanner works anywhere on the Sell screen.</li>
       <li>Press <kbd>F2</kbd> to take payment. Tap a cart line to change quantity, price or discount.</li>
+      <li>Type a product code and press Enter to add it. Type <kbd>3*BAK-001</kbd> to add three.</li>
+      <li>See 🔐? A manager or the owner approves that with their PIN.</li>
       <li>A customer can pay part in USD cash, part in ZiG and part EcoCash — add each payment in the payment screen.</li>
       <li>No coins for change? Tick “Keep change as store credit” and it is saved on the customer’s account.</li></ul>
       <h4>Credit book</h4><ul><li>Choose “On account” to sell on credit. Record payments under Customers. Send reminders on WhatsApp.</li></ul>

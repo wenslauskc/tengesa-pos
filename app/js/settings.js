@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { S, saveSettings, ROLES, money, baseCur, THEMES } from './state.js';
+import { S, saveSettings, ROLES, money, baseCur, THEMES, PERM_GROUPS, APPROVABLE, rolePerms, DEFAULT_PERMS } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink } from './util.js';
 import { BUSINESS_TYPES } from './templates.js';
 import { APP_VERSION } from './license.js';
@@ -99,8 +99,13 @@ function receipt(el) {
     <label class="check"><input type="checkbox" name="autoPrint" ${s.autoPrint ? 'checked' : ''}> Print receipt automatically after every sale</label>
     <h3>Till rules</h3>
     <label class="check"><input type="checkbox" name="allowNegativeStock" ${s.allowNegativeStock ? 'checked' : ''}> Allow selling items even when stock shows 0</label>
-    <label class="check"><input type="checkbox" name="cashierCanEditPrice" ${s.cashierCanEditPrice ? 'checked' : ''}> Cashiers may change prices at the till</label>
-    <label class="check"><input type="checkbox" name="cashierCanDiscount" ${s.cashierCanDiscount ? 'checked' : ''}> Cashiers may give discounts</label>
+    <p class="muted small">What cashiers and managers may do (discounts, price changes, refunds…) is set under <b>Staff & PINs</b>.</p>
+    <h3>Product codes</h3>
+    <label>New product codes<select class="input" name="codePrefix">
+      <option value="auto" ${s.codePrefix === 'auto' ? 'selected' : ''}>From the category, e.g. BAK-001, DAI-002</option>
+      <option value="num" ${s.codePrefix === 'num' ? 'selected' : ''}>Numbers only, e.g. 1001, 1002</option>
+      <option value="off" ${s.codePrefix === 'off' ? 'selected' : ''}>Don't suggest codes (I'll type my own)</option></select></label>
+    <label class="check"><input type="checkbox" name="showCodes" ${s.showCodes !== false ? 'checked' : ''}> Show codes on the sell screen</label>
     <label>Default low-stock alert level<input class="input" name="lowStockDefault" type="number" min="0" step="any" value="${s.lowStockDefault}"></label>
     <label>Lock screen after inactivity<select class="input" name="autoLockMin">${[[0, 'Never'], [2, '2 minutes'], [5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']].map(([v, l]) => `<option value="${v}" ${Number(s.autoLockMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn primary">Save</button></form>`;
@@ -109,23 +114,50 @@ function receipt(el) {
     e.preventDefault();
     await saveSettings({
       receiptHeader: f.receiptHeader.value.trim(), receiptFooter: f.receiptFooter.value.trim(), printerWidth: Number(f.printerWidth.value),
-      autoPrint: f.autoPrint.checked, allowNegativeStock: f.allowNegativeStock.checked, cashierCanEditPrice: f.cashierCanEditPrice.checked,
-      cashierCanDiscount: f.cashierCanDiscount.checked, lowStockDefault: Number(f.lowStockDefault.value) || 0, autoLockMin: Number(f.autoLockMin.value),
+      autoPrint: f.autoPrint.checked, allowNegativeStock: f.allowNegativeStock.checked, codePrefix: f.codePrefix.value, showCodes: f.showCodes.checked,
+      lowStockDefault: Number(f.lowStockDefault.value) || 0, autoLockMin: Number(f.autoLockMin.value),
     });
     toast('Saved');
   };
 }
 
 function users(el) {
-  el.innerHTML = `<div class="card narrow">
-    <div class="card-head"><h3>Staff</h3><button class="btn primary small" id="u-add">+ Add staff</button></div>
-    <div class="list">${S.users.map((u) => `<div class="list-row"><span class="avatar">${esc(u.name[0] || '?')}</span>
-      <span class="grow"><b>${esc(u.name)}</b> <span class="muted small">${ROLES[u.role]}${u.active === false ? ' · disabled' : ''}</span></span>
-      <button class="btn small" data-edit="${u.id}">Edit</button></div>`).join('')}</div>
-    <p class="muted small"><b>Cashier:</b> sell, customers, cash-up. <b>Manager:</b> + products, stock, expenses, reports, refunds. <b>Owner:</b> everything incl. settings & subscription.</p>
+  const roleCount = (r) => S.users.filter((u) => u.role === r && u.active !== false).length;
+  const cell = (role, k) => `<td class="c"><label class="switch"><input type="checkbox" data-role="${role}" data-perm="${k}" ${rolePerms(role).includes(k) ? 'checked' : ''}><i></i></label></td>`;
+  el.innerHTML = `<div class="two-col staff-page">
+    <div class="card">
+      <div class="card-head"><h3>Staff</h3><button class="btn primary small" id="u-add">+ Add staff</button></div>
+      <div class="list">${S.users.map((u) => `<div class="list-row"><span class="avatar role-${u.role}">${esc(u.name[0] || '?')}</span>
+        <span class="grow"><b>${esc(u.name)}</b><div class="muted small">${ROLES[u.role]}${u.active === false ? ' · disabled' : ''}</div></span>
+        <span class="role-pill role-${u.role}">${u.role === 'cashier' ? 'Till' : 'Back office'}</span>
+        <button class="btn small" data-edit="${u.id}">Edit</button></div>`).join('')}</div>
+      <div class="info-box small role-explain">
+        <div><b>Owner</b>: everything, including settings and subscription.</div>
+        <div><b>Manager</b> and <b>Cashier</b>: only what you switch on here. Staff with “Dashboard, reports and profit” get the back office; others get the simple till.</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>What each role can do</h3><button class="btn ghost small" id="p-reset">Reset</button></div>
+      <table class="table perms"><thead><tr><th></th><th class="c">Owner</th><th class="c">Manager <span class="muted">(${roleCount('manager')})</span></th><th class="c">Cashier <span class="muted">(${roleCount('cashier')})</span></th></tr></thead>
+      <tbody>${PERM_GROUPS.map((g) => `<tr class="grp"><td colspan="4">${esc(g.title)}</td></tr>${g.items.map(([k, label]) => `<tr><td>${esc(label)}${APPROVABLE.includes(k) ? ' <span class="muted small" title="A manager can approve this with their PIN">🔐</span>' : ''}</td><td class="c owner-tick">✓</td>${cell('manager', k)}${cell('cashier', k)}</tr>`).join('')}`).join('')}</tbody></table>
+      <p class="muted small">🔐 = if a cashier isn't allowed, a manager or the owner can approve it on the spot with their PIN. Every approval is saved on the sale.</p>
+    </div>
   </div>`;
   $('#u-add', el).onclick = () => editUser(null, () => users(el));
   $$('[data-edit]', el).forEach((b) => b.onclick = () => editUser(S.users.find((u) => u.id === b.dataset.edit), () => users(el)));
+  $$('[data-perm]', el).forEach((c) => c.onchange = async () => {
+    const perms = { manager: rolePerms('manager'), cashier: rolePerms('cashier') };
+    const set = new Set(perms[c.dataset.role]);
+    if (c.checked) set.add(c.dataset.perm); else set.delete(c.dataset.perm);
+    perms[c.dataset.role] = [...set];
+    await saveSettings({ perms, cashierCanDiscount: false, cashierCanEditPrice: false });
+    toast('Saved. Applies on every till.');
+  });
+  $('#p-reset', el).onclick = async () => {
+    if (!(await confirmBox('Go back to the recommended permissions?'))) return;
+    await saveSettings({ perms: { manager: [...DEFAULT_PERMS.manager], cashier: [...DEFAULT_PERMS.cashier] }, cashierCanDiscount: false, cashierCanEditPrice: false });
+    users(el);
+  };
 }
 
 export function editUser(u, done, { forceOwner = false } = {}) {

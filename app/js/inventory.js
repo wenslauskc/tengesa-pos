@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { S, money, productById, isLow, categories, baseCur, can } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtDateTime, download, toCSV, parseCSV, whatsappLink, isoDay } from './util.js';
 import { qtyStr } from './receipt.js';
+import { nextCode, codeClash, CODE_OK, printLabels } from './codes.js';
 
 const UNITS = ['each', 'kg', 'g', 'litre', 'metre', 'pack', 'bag', 'box', 'pair', 'dozen', 'plate', 'length', 'load', 'page'];
 let root;
@@ -14,17 +15,19 @@ export function renderProducts(el) {
   el.innerHTML = `
     <div class="page-head"><h2>Products & Services</h2>
       <div class="actions">
+        <button class="btn" id="p-labels">🏷 Barcode labels</button>
+        <button class="btn" id="p-codes">🔢 Give codes</button>
         <button class="btn" id="p-price">↑ Raise prices %</button>
         <button class="btn" id="p-import">Import CSV</button>
         <button class="btn" id="p-export">Export CSV</button>
         <button class="btn primary" id="p-add">+ Add product</button>
       </div></div>
     <div class="toolbar">
-      <input class="input search" id="p-q" placeholder="🔍 Search name, barcode, category" value="${esc(pq)}">
+      <input class="input search" id="p-q" placeholder="🔍 Search name, code, barcode, category" value="${esc(pq)}">
       <select class="input" id="p-cat"><option>All</option>${categories().map((c) => `<option ${c === pcat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     </div>
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>Name</th><th>Category</th><th class="r">Price</th>${can('reports') ? '<th class="r hide-sm">Cost</th><th class="r hide-sm">Margin</th>' : ''}<th class="r">Stock</th></tr></thead>
+      <thead><tr><th>Code</th><th>Name</th><th class="hide-sm">Category</th><th class="r">Price</th>${can('reports') ? '<th class="r hide-sm">Cost</th><th class="r hide-sm">Margin</th>' : ''}<th class="r">Stock</th></tr></thead>
       <tbody id="p-rows"></tbody></table></div>
     <input type="file" id="p-file" accept=".csv,text/csv" hidden>`;
   $('#p-q', el).oninput = (e) => { pq = e.target.value; rows(); };
@@ -34,24 +37,27 @@ export function renderProducts(el) {
   $('#p-import', el).onclick = () => $('#p-file', el).click();
   $('#p-file', el).onchange = (e) => importCSV(e.target.files[0]);
   $('#p-price', el).onclick = raisePrices;
+  $('#p-codes', el).onclick = async () => { if (await giveCodes()) rows(); };
+  $('#p-labels', el).onclick = () => printLabels(null, { onCodes: giveCodes });
   rows();
 }
 
 function rows() {
   const s = pq.toLowerCase();
   const list = S.products.filter((p) => (pcat === 'All' || (p.category || 'General') === pcat)
-    && (!s || p.name.toLowerCase().includes(s) || (p.barcode || '').toLowerCase().includes(s) || (p.category || '').toLowerCase().includes(s)));
+    && (!s || p.name.toLowerCase().includes(s) || (p.barcode || '').toLowerCase().includes(s) || (p.code || '').toLowerCase().includes(s) || (p.category || '').toLowerCase().includes(s)));
   const showCost = can('reports');
   $('#p-rows', root).innerHTML = list.length ? list.map((p) => {
     const margin = p.price ? Math.round(((p.price - (p.cost || 0)) / p.price) * 100) : 0;
     return `<tr class="click ${p.active === false ? 'inactive' : ''}" data-id="${p.id}">
-      <td><b>${esc(p.name)}</b>${p.barcode ? `<div class="muted small">${esc(p.barcode)}</div>` : ''}${p.active === false ? ' <span class="tag">hidden</span>' : ''}</td>
-      <td>${esc(p.category || 'General')}</td>
+      <td>${p.code ? `<span class="code-pill">${esc(p.code)}</span>` : '<span class="muted small">—</span>'}</td>
+      <td><b>${esc(p.name)}</b>${p.barcode ? `<div class="muted small">▥ ${esc(p.barcode)}</div>` : ''}${p.active === false ? ' <span class="tag">hidden</span>' : ''}</td>
+      <td class="hide-sm">${esc(p.category || 'General')}</td>
       <td class="r">${money(p.price)}${p.unit !== 'each' ? `<span class="muted small">/${esc(p.unit)}</span>` : ''}</td>
       ${showCost ? `<td class="r hide-sm">${money(p.cost || 0)}</td><td class="r hide-sm ${margin < 10 ? 'red' : ''}">${margin}%</td>` : ''}
       <td class="r">${p.trackStock ? `<span class="tag ${p.stock <= 0 ? 'bad' : isLow(p) ? 'warn' : 'good'}">${qtyStr(p.stock)}</span>` : '<span class="muted small">service</span>'}</td>
     </tr>`;
-  }).join('') : `<tr><td colspan="6" class="empty">No products. Tap “+ Add product”.</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty">No products. Tap “+ Add product”.</td></tr>`;
   $$('#p-rows tr[data-id]', root).forEach((r) => r.onclick = () => editProduct(productById(r.dataset.id)));
 }
 
@@ -70,7 +76,11 @@ export function editProduct(p = null) {
         <label>Unit<select class="input" name="unit">${UNITS.map((u) => `<option ${u === (p?.unit || 'each') ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       </div>
       <datalist id="cat-list">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <label>Barcode / code<input class="input" name="barcode" value="${esc(p?.barcode || '')}" placeholder="scan or type"></label>
+      <div class="row">
+        <label class="grow">Product code<span class="code-field"><input class="input mono" name="code" value="${esc(p?.code || '')}" placeholder="e.g. BAK-001 or your own" maxlength="32"><button type="button" class="btn small" data-gen title="Suggest the next free code">Suggest</button></span></label>
+        <label class="grow">Barcode on the packet<input class="input mono" name="barcode" value="${esc(p?.barcode || '')}" placeholder="scan it here (optional)"></label>
+      </div>
+      <p class="muted small field-hint">Type the code (or scan the barcode) on the Sell screen to add the item. Type <b>3*CODE</b> to add three. No barcode? Print your own labels from <b>🏷 Barcode labels</b>.</p>
       <label class="check"><input type="checkbox" name="trackStock" ${p ? (p.trackStock ? 'checked' : '') : 'checked'}> Track stock (untick for services)</label>
       <div class="row" id="stock-fields">
         <label class="grow">${isNew ? 'Opening stock' : 'Stock on hand'}<input class="input" name="stock" type="number" step="any" value="${p ? p.stock : ''}" ${isNew ? '' : 'disabled'} placeholder="0"></label>
@@ -84,18 +94,28 @@ export function editProduct(p = null) {
   const f = $('form', m.el);
   const tog = () => { $('#stock-fields', m.el).style.display = f.trackStock.checked ? '' : 'none'; };
   f.trackStock.onchange = tog; tog();
+  $('[data-gen]', m.el).onclick = () => {
+    const c = nextCode(f.category.value.trim() || 'General');
+    if (!c) return toast('Code suggestions are off (Settings → Receipt & Till)', 'err');
+    f.code.value = c;
+  };
+  if (isNew && S.settings.codePrefix !== 'off') f.category.addEventListener('change', () => { if (!f.code.value || f.code.dataset.auto) { f.code.value = nextCode(f.category.value.trim() || 'General'); f.code.dataset.auto = '1'; } });
+  f.code.addEventListener('input', () => { delete f.code.dataset.auto; });
   const save = async (e) => {
     e && e.preventDefault();
     const name = f.name.value.trim();
     if (!name) return toast('Enter a name', 'err');
     if (f.price.value === '') return toast('Enter a selling price', 'err');
     const bc = f.barcode.value.trim();
-    if (bc && S.products.some((x) => x !== p && x.barcode && x.barcode.toLowerCase() === bc.toLowerCase())) return toast('Another product already uses that barcode', 'err');
+    const code = f.code.value.trim().toUpperCase();
+    if (code && !CODE_OK.test(code)) return toast('Codes can use letters, numbers and - _ . / only', 'err');
+    if (code && bc && code.toLowerCase() === bc.toLowerCase()) return toast('Code and barcode are the same — leave one empty', 'err');
+    for (const v of [code, bc]) { const other = codeClash(v, p); if (other) return toast(`“${v}” is already used by ${other.name}`, 'err'); }
     const obj = p || { id: uid('p'), createdAt: Date.now(), stock: 0 };
     const opening = isNew ? parseFloat(f.stock.value) || 0 : 0;
     Object.assign(obj, {
       name, price: toCents(f.price.value), cost: toCents(f.cost.value), category: f.category.value.trim() || 'General',
-      unit: f.unit.value, barcode: bc, trackStock: f.trackStock.checked,
+      unit: f.unit.value, barcode: bc, code, trackStock: f.trackStock.checked,
       lowStock: f.lowStock.value === '' ? null : parseFloat(f.lowStock.value), active: f.active.checked, updatedAt: Date.now(),
     });
     if (isNew) obj.stock = opening;
@@ -157,8 +177,8 @@ async function raisePrices() {
 }
 
 function exportCSV() {
-  const rowsOut = [['name', 'category', 'price', 'cost', 'unit', 'barcode', 'track_stock', 'stock', 'low_stock']];
-  for (const p of S.products) rowsOut.push([p.name, p.category, (p.price / 100).toFixed(2), ((p.cost || 0) / 100).toFixed(2), p.unit, p.barcode || '', p.trackStock ? 'yes' : 'no', p.stock, p.lowStock ?? '']);
+  const rowsOut = [['code', 'name', 'category', 'price', 'cost', 'unit', 'barcode', 'track_stock', 'stock', 'low_stock']];
+  for (const p of S.products) rowsOut.push([p.code || '', p.name, p.category, (p.price / 100).toFixed(2), ((p.cost || 0) / 100).toFixed(2), p.unit, p.barcode || '', p.trackStock ? 'yes' : 'no', p.stock, p.lowStock ?? '']);
   download(`products-${isoDay(Date.now())}.csv`, toCSV(rowsOut), 'text/csv');
 }
 
@@ -174,13 +194,14 @@ async function importCSV(file) {
       const name = (r[ix('name')] || '').trim();
       if (!name) continue;
       const bc = ix('barcode') >= 0 ? (r[ix('barcode')] || '').trim() : '';
-      let p = S.products.find((x) => (bc && x.barcode === bc) || x.name.toLowerCase() === name.toLowerCase());
+      const code = ix('code') >= 0 ? (r[ix('code')] || '').trim().toUpperCase() : '';
+      let p = S.products.find((x) => (code && (x.code || '').toUpperCase() === code)) || S.products.find((x) => (bc && x.barcode === bc) || x.name.toLowerCase() === name.toLowerCase());
       const isNew = !p;
       if (!p) p = { id: uid('p'), createdAt: Date.now(), stock: 0, active: true };
       const val = (n, d) => (ix(n) >= 0 && r[ix(n)] !== undefined && r[ix(n)] !== '' ? r[ix(n)] : d);
       Object.assign(p, {
         name, price: toCents(val('price', 0)), cost: toCents(val('cost', (p.cost || 0) / 100)), category: val('category', p.category || 'General'),
-        unit: val('unit', p.unit || 'each'), barcode: bc || p.barcode || '',
+        unit: val('unit', p.unit || 'each'), barcode: bc || p.barcode || '', code: (code && CODE_OK.test(code) && !codeClash(code, p) ? code : p.code) || '',
         trackStock: String(val('track_stock', p.trackStock === false ? 'no' : 'yes')).toLowerCase().startsWith('y'),
       });
       if (isNew) p.stock = parseFloat(val('stock', 0)) || 0;
@@ -193,6 +214,25 @@ async function importCSV(file) {
   S.products.sort((a, b) => a.name.localeCompare(b.name));
   toast(`Imported: ${added} new, ${updated} updated`);
   renderProducts(root);
+}
+
+// Give every product without a code the next free one.
+export async function giveCodes() {
+  const list = S.products.filter((p) => !p.code);
+  if (!list.length) { toast('Every product already has a code'); return false; }
+  if (S.settings.codePrefix === 'off') { toast('Code suggestions are off (Settings → Receipt & Till)', 'err'); return false; }
+  const sample = S.settings.codePrefix === 'num' ? '1001, 1002…' : 'BAK-001, DAI-001…';
+  if (!(await confirmBox(`Give ${list.length} product(s) a code (like ${sample})? Products that already have a code keep it.`, { ok: 'Give codes' }))) return false;
+  const taken = new Set(S.products.flatMap((p) => [p.code, p.barcode]).filter(Boolean).map((c) => c.toUpperCase()));
+  await db.tx(['products'], (w) => {
+    for (const p of [...list].sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name))) {
+      p.code = nextCode(p.category || 'General', taken);
+      taken.add(p.code);
+      w.put('products', p);
+    }
+  });
+  toast(`${list.length} code(s) added`);
+  return true;
 }
 
 // ------------------------------------------------------------------ STOCK
@@ -225,7 +265,7 @@ export async function renderStock(el) {
         <div class="list moves">${moves.length ? moves.map((mv) => `<div class="list-row"><div class="grow">${esc(mv.name)}<div class="muted small">${fmtDateTime(mv.ts)} · ${esc(mv.type)}${mv.ref ? ' ' + esc(mv.ref) : ''}${mv.reason ? ' · ' + esc(mv.reason) : ''} · ${esc(mv.userName || '')}</div></div><b class="${mv.qty > 0 ? 'green' : 'red'}">${mv.qty > 0 ? '+' : ''}${qtyStr(mv.qty)}</b></div>`).join('') : '<div class="muted">No movements yet.</div>'}</div>
       </div>
     </div>`;
-  $('#s-recv', el).onclick = receiveStock;
+  $('#s-recv', el).onclick = () => receiveStock();
   $('#s-adj', el).onclick = adjustStock;
   $('#s-take', el).onclick = stockTake;
   const o = $('#s-order', el);
@@ -236,10 +276,10 @@ export async function renderStock(el) {
 }
 
 function productOptions() {
-  return S.products.filter((p) => p.trackStock).map((p) => `<option value="${p.id}">${esc(p.name)} (${qtyStr(p.stock)})</option>`).join('');
+  return S.products.filter((p) => p.trackStock).map((p) => `<option value="${p.id}">${p.code ? esc(p.code) + " · " : ""}${esc(p.name)} (${qtyStr(p.stock)})</option>`).join('');
 }
 
-function receiveStock() {
+export function receiveStock(done) {
   const lines = [];
   const m = modal(`<div class="modal-head"><h3>Receive stock</h3><button class="btn ghost" data-close>✕</button></div>
     <div class="modal-body form">
@@ -290,7 +330,7 @@ function receiveStock() {
     });
     m.close();
     toast('Stock received');
-    renderStock(root);
+    if (done) done(); else renderStock(root);
   };
 }
 

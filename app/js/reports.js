@@ -112,7 +112,7 @@ export async function renderReports(el) {
 }
 
 // Single-series bar chart: one hue, thin rounded bars, 2px gaps, recessive grid, hover tooltips.
-function barChart(data) {
+export function barChart(data) {
   const W = 640, H = 200, pad = { l: 44, r: 8, t: 10, b: 24 };
   const max = Math.max(1, ...data.map((d) => d.v));
   const nice = niceMax(max);
@@ -140,7 +140,7 @@ function niceMax(v) {
   for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
   return 10 * p;
 }
-function shortMoney(c) {
+export function shortMoney(c) {
   const v = c / 100;
   return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : v.toFixed(0);
 }
