@@ -142,6 +142,7 @@ function publicShop(shop) {
     id: shop.id, name: shop.name, plan: shop.plan, planName: planOf(shop).name,
     isTrial: !!shop.isTrial, paidUntil: shop.paidUntil, state: shopState(shop),
     deviceLimit: deviceLimit(shop), devicesUsed: activeDevices(shop).length,
+    tills: Object.fromEntries(Object.entries(shop.devices).filter(([, d]) => !d.revoked).map(([id, d]) => [id, d.name || 'Till'])),
   };
 }
 function publicInfo() {

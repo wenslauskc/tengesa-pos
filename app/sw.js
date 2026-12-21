@@ -1,9 +1,9 @@
 // Offline support: the whole app is cached on the device. API calls always go to the network.
-const VERSION = 'tengesa-v1.1.0';
+const VERSION = 'tengesa-v1.2.0';
 const SHELL = [
   '/', '/index.html', '/css/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/js/main.js', '/js/db.js', '/js/util.js', '/js/state.js', '/js/license.js', '/js/pubkey.js', '/js/templates.js',
-  '/js/receipt.js', '/js/sell.js', '/js/customers.js', '/js/inventory.js', '/js/views.js', '/js/reports.js', '/js/settings.js',
+  '/js/receipt.js', '/js/sell.js', '/js/customers.js', '/js/inventory.js', '/js/views.js', '/js/reports.js', '/js/settings.js', '/js/sync.js',
 ];
 
 self.addEventListener('install', (e) => {

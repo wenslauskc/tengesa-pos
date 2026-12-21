@@ -431,10 +431,10 @@ async function completeSale(t, st) {
   }
   await db.tx(['sales', 'products', 'stockMoves', 'customers', 'custTx'], (w) => {
     w.put('sales', sale);
-    touched.forEach((p) => w.put('products', p));
+    touched.forEach((p) => w.put('products', p, { local: true })); // stock travels as movements
     moves.forEach((mv) => w.put('stockMoves', mv));
     if (cust && ctx.length) {
-      w.put('customers', cust);
+      w.put('customers', cust, { local: true });
       ctx.forEach((x) => w.put('custTx', { id: uid('c'), customerId: cust.id, ts: sale.ts, ref: sale.no, userName: S.user.name, ...x }));
     }
   });

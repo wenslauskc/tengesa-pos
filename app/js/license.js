@@ -4,7 +4,7 @@
 import { PUBKEY } from './pubkey.js';
 import { kvGet, kvSet } from './db.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 const CHECKIN_EVERY = 60 * 1000;
 let pubKeyP;
 function pubKey() {
@@ -113,6 +113,7 @@ export function createLicense({ onChange }) {
     if (r.shopId) await kvSet('shopId', r.shopId);
     if (r.plans) await kvSet('serverInfo', { plans: r.plans, support: r.support, broadcast: r.broadcast, payments: r.payments, yearlyMonthsCharged: r.yearlyMonthsCharged });
     if (r.shop) await kvSet('shopInfo', r.shop);
+    if (r.deviceKey) await kvSet('deviceKey', r.deviceKey); // secret that lets this till sync
     if (r.serverTime) {
       // Trust the server's clock: reset the anti-tamper marker when the phone's time is right.
       if (Math.abs(Date.now() - r.serverTime) < 3600 * 1000) await kvSet('clockMax', Date.now());
@@ -163,7 +164,7 @@ export function createLicense({ onChange }) {
       return adopt(await api('/api/register', { ...details, deviceId: await deviceId(), ua: navigator.userAgent, appVersion: APP_VERSION }));
     },
     async link(code, deviceName) {
-      const r = await api('/api/link-device', { code, deviceId: await deviceId(), deviceName, ua: navigator.userAgent });
+      const r = await api('/api/link-device', { code, deviceId: await deviceId(), deviceName, ua: navigator.userAgent, appVersion: APP_VERSION });
       return adopt(r);
     },
     async linkCode() { return api('/api/link-code', { shopId: L.shopId, deviceId: L.deviceId }); },

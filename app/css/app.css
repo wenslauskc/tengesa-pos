@@ -316,3 +316,8 @@ main.view-sell { padding: 0; overflow: hidden; }
 .swatches { display: flex; gap: .5rem; flex-wrap: wrap; }
 .swatch { width: 44px; height: 44px; border-radius: 12px; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
 .swatch.on { box-shadow: 0 0 0 3px var(--ink); }
+
+.sync-badge { font-size: .8rem; font-weight: 700; padding: .25rem .6rem; border-radius: 999px; white-space: nowrap; }
+.sync-badge:empty { display: none; }
+.sync-badge.ok { color: #067647; background: var(--ok-l); } .sync-badge.wait { color: var(--amber); background: var(--amber-l); } .sync-badge.bad { color: var(--red); background: var(--red-l); }
+@media (max-width: 560px) { .sync-badge.ok { display: none; } }

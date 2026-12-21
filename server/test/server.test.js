@@ -129,3 +129,25 @@ test('paynow hash signs and verifies like Paynow', () => {
   const tampered = pn.parseResult(text.replace('amount=42', 'amount=1'));
   assert.equal(tampered.valid, false);
 });
+
+test('till sync: needs device key, newest edit wins, ledger entries are add-only, start fresh resets', async () => {
+  const reg = await post('/api/register', { businessName: 'Sync Shop', phone: '0771234567', deviceId: 'DSYNC1' });
+  const { shopId, deviceKey } = reg.body;
+  assert.ok(deviceKey, 'register hands out a device key');
+  const A = (changes, cursor = 0) => post('/api/sync', { shopId, deviceId: 'DSYNC1', deviceKey, cursor, changes });
+  assert.equal((await post('/api/sync', { shopId, deviceId: 'DSYNC1', deviceKey: 'wrong', cursor: 0, changes: [] })).status, 401);
+  await A([{ s: 'products', id: 'p1', u: 100, d: 0, v: { id: 'p1', name: 'Bread', price: 100, _u: 100 } },
+    { s: 'stockMoves', id: 'm1', u: 100, d: 0, v: { id: 'm1', productId: 'p1', qty: 10 } }]);
+  await A([{ s: 'products', id: 'p1', u: 50, d: 0, v: { id: 'p1', name: 'Old', price: 90, _u: 50 } }, // older edit loses
+    { s: 'stockMoves', id: 'm1', u: 200, d: 0, v: { id: 'm1', productId: 'p1', qty: 999 } }]); // ledger can't be rewritten
+  const r = await A([]);
+  const byId = Object.fromEntries(r.body.changes.map((c) => [c.id, c.v]));
+  assert.equal(byId.p1.name, 'Bread');
+  assert.equal(byId.m1.qty, 10);
+  assert.equal((await A([], r.body.cursor)).body.changes.length, 0, 'cursor skips what we already have');
+  const reset = await post('/api/sync/reset', { shopId, deviceId: 'DSYNC1', deviceKey });
+  assert.equal(reset.status, 200);
+  const after = await A([]);
+  assert.equal(after.body.epoch, reset.body.epoch);
+  assert.equal(after.body.changes.length, 0);
+});

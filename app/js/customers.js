@@ -183,7 +183,7 @@ function receivePayment(c) {
       c.balance = (c.balance || 0) - base;
       const t = { id: uid('c'), customerId: c.id, ts: Date.now(), type: 'payment', amount: -base, method: f.method.value, currency: f.cur.value, curAmount: amount,
         note: `Payment ${moneyIn(amount, f.cur.value)} (${PAYMENT_METHODS.find((p) => p.id === f.method.value).label})${f.note.value ? ' - ' + f.note.value : ''}`, userName: S.user.name };
-      await db.tx(['customers', 'custTx'], (w) => { w.put('customers', c); w.put('custTx', t); });
+      await db.tx(['customers', 'custTx'], (w) => { w.put('customers', c, { local: true }); w.put('custTx', t); });
       ok = true;
       m.close();
       toast('Payment recorded');
@@ -213,7 +213,7 @@ function adjustBalance(c) {
       if (!amt) return toast('Enter the amount', 'err');
       c.balance = (c.balance || 0) + amt;
       const t = { id: uid('c'), customerId: c.id, ts: Date.now(), type: 'adjust', amount: amt, note: f.note.value.trim() || 'Adjustment', userName: S.user.name };
-      await db.tx(['customers', 'custTx'], (w) => { w.put('customers', c); w.put('custTx', t); });
+      await db.tx(['customers', 'custTx'], (w) => { w.put('customers', c, { local: true }); w.put('custTx', t); });
       ok = true;
       m.close();
     };

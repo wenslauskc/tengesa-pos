@@ -24,6 +24,7 @@
 - **Staff PINs** with Owner / Manager / Cashier roles, so cashiers can't see profit or change settings.
 - **Hold sales, refunds, discounts, and quick items** (selling something that isn't in the product list).
 - **12 business templates** with starter products: tuckshop, grocery, hardware, pharmacy, salon, restaurant, clothing, butchery, bottle store, agro-dealer, electronics, services.
+- **Tills share one shop.** Link a second (or tenth) till and they share products, prices, customers, debts, staff and sales. Each till keeps working offline; when the internet comes back they catch up. Two tills selling the same item offline both count correctly, and cash-up stays per till.
 - **Backup & restore** to a file that can be shared on WhatsApp or Google Drive.
 - **5 colour themes** (Midnight Blue, Ocean Teal, Emerald, Sunset, Royal Purple) that each shop picks in Settings → Look & colours.
 
@@ -52,7 +53,7 @@
 
 ## Run it locally (5 minutes)
 
-You need [Node.js 18+](https://nodejs.org). There's nothing to `npm install`.
+You need [Node.js 22.5 or newer](https://nodejs.org) (it has the built-in SQLite that till sync uses). There's nothing to `npm install`.
 
 ```bash
 cd server
@@ -122,9 +123,18 @@ In Admin → **Settings**, set the plan prices (defaults: Starter $8, Business $
 ### 5. Back up these files
 `server/data/` holds everything. **`license-private.pem` matters most:** if you lose it, every shop's license stops validating and they all have to check in again. The server keeps 30 days of daily snapshots in `server/data/backups/`. Copy that folder off the server regularly.
 
+## How till sync works
+- Every change is saved on the till first and put in a queue. When there's internet, the queue goes to your server and other tills' changes come back (about every 20 seconds, and straight away after a change). The top bar shows **Synced**, **N waiting** or **Offline**.
+- **Stock and debts never get overwritten.** Tills share stock movements and account entries, and each till adds them up. If two tills sell the last 3 loaves while offline, both sales count and stock shows −1, so the owner can see it.
+- **Other edits** (a price, a customer's phone number, a staff PIN): the newest edit wins.
+- **Cash-up is per till**, so each cashier counts their own drawer. Reports show the whole shop, with a **By till** breakdown.
+- **Start fresh** (Settings → Data) clears the shop on every till. The owner must be online, and a backup downloads first.
+- A suspended or unpaid shop can't sync. Each till has its own secret key, and revoking a device in the admin cuts it off.
+- **Privacy:** synced shop data (sales, customers, products) is stored on your server in `server/data/sync.db`. Tell shops this, keep the server secure and back it up.
+
 ## Getting shops onto it
 - The shop opens your link in Chrome and taps **Install** (or uses the menu → "Add to Home screen").
-- **Second till:** on device 1 go to Settings → Subscription → Get link code. On device 2 choose "Link to my shop" and enter the code.
+- **Second till:** the shop needs the Business or Pro plan (Starter allows 1 device). On device 1 go to Settings → Subscription → **+ Add a till or phone**. On device 2 choose "Link to my shop" and enter the code. The new till downloads the shop and asks for a staff PIN.
 - **Shop with no internet at all:** they send you the Device ID shown on the screen. You click **Offline license** in the admin and send the text back on WhatsApp, and they paste it in.
 - **Pays you directly** (cash or EcoCash to your number): Admin → shop → Record payment, or sell them a voucher code.
 
@@ -134,19 +144,20 @@ app/                 POS app (plain HTML/CSS/JS, no build step)
   js/main.js         startup, setup wizard, login, lock screen, navigation
   js/sell.js         sell screen, checkout, receipts
   js/license.js      offline license checks + check-in (kill switch client)
-  js/db.js           on-device storage (IndexedDB)
+  js/db.js           on-device storage (IndexedDB) + sync queue
+  js/sync.js         till-to-till sync
   js/...             products/stock, customers, reports, settings
   sw.js              offline caching
 server/
   server.js          API: register, check-in, payments, vouchers, admin
   lib/license.js     license signing
   lib/paynow.js      Paynow integration
+  lib/sync.js        sync store (SQLite)
   admin/index.html   your admin dashboard
   test/              automated tests
 ```
 
 ## Ideas for next versions
-- Sync between tills (right now each device keeps its own stock and sales).
 - ZIMRA fiscal device (FDMS) integration for VAT-registered shops.
 - Shona and Ndebele translations.
 - SMS reminders for shops with no WhatsApp.

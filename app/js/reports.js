@@ -1,4 +1,5 @@
 import * as db from './db.js';
+import { kvGet } from './db.js';
 import { S, money, productById } from './state.js';
 import { $, $$, esc, fmtDate, startOfDay, isoDay, DAY, download, toCSV, fmtDateTime } from './util.js';
 import { methodLabel, qtyStr } from './receipt.js';
@@ -28,7 +29,8 @@ export async function renderReports(el) {
   const revenue = sales.reduce((a, s) => a + s.total, 0);
   const tax = sales.reduce((a, s) => a + (s.tax || 0), 0);
   let cogs = 0, items = 0;
-  const prod = {}, cats = {}, methods = {}, cashiers = {}, hours = new Array(24).fill(0);
+  const prod = {}, cats = {}, methods = {}, cashiers = {}, tills = {}, hours = new Array(24).fill(0);
+  const tillNames = ((await kvGet('shopInfo')) || {}).tills || {};
   for (const s of sales) {
     // spread whole-sale discount across lines proportionally for product profit
     const lineSum = s.lines.reduce((a, l) => a + Math.round(l.qty * l.price) - (l.disc || 0), 0) || 1;
@@ -48,6 +50,9 @@ export async function renderReports(el) {
     if (s.changeToCredit) methods.cash = (methods.cash || 0) - s.changeToCredit;
     const c = cashiers[s.userName] || (cashiers[s.userName] = { n: 0, total: 0 });
     c.n++; c.total += s.total;
+    const tn = tillNames[s.dev] || 'Till ' + String(s.dev || '?').slice(1, 4);
+    const tl = tills[tn] || (tills[tn] = { n: 0, total: 0 });
+    tl.n++; tl.total += s.total;
     hours[new Date(s.ts).getHours()] += s.total;
   }
   const expTotal = exps.reduce((a, e) => a + e.amount, 0);
@@ -90,6 +95,7 @@ export async function renderReports(el) {
           <div class="list">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="list-row"><span class="grow">${esc(k)}</span><span class="bar-mini"><i style="width:${revenue ? Math.round((v / revenue) * 100) : 0}%"></i></span><b>${money(Math.round(v))}</b></div>`).join('') || '<div class="muted">—</div>'}</div></div>
         <div class="card"><h3>By cashier</h3>
           <div class="list">${Object.entries(cashiers).map(([k, v]) => `<div class="list-row"><span class="grow">${esc(k)}</span><span class="muted small">${v.n} sales</span><b>${money(v.total)}</b></div>`).join('') || '<div class="muted">—</div>'}</div></div>
+        ${Object.keys(tills).length > 1 ? `<div class="card"><h3>By till</h3><div class="list">${Object.entries(tills).map(([k, v]) => `<div class="list-row"><span class="grow">${esc(k)}</span><span class="muted small">${v.n} sales</span><b>${money(v.total)}</b></div>`).join('')}</div></div>` : ''}
       </div>
     </div>`;
   $$('[data-p]', el).forEach((b) => b.onclick = () => { period = b.dataset.p; renderReports(el); });

@@ -2,13 +2,14 @@ import * as db from './db.js';
 import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme } from './state.js';
 import { $, $$, esc, uid, toast, modal, startOfDay, DAY, whatsappLink, fmtDate } from './util.js';
 import { createLicense, LOCK_TEXT } from './license.js';
+import { createSync } from './sync.js';
 import { BUSINESS_TYPES, DEFAULT_CURRENCIES } from './templates.js';
 import { renderSell, sellKeyHandler } from './sell.js';
 import { renderSales, renderExpenses, renderCashup } from './views.js';
 import { renderProducts, renderStock } from './inventory.js';
 import { renderCustomers } from './customers.js';
 import { renderReports } from './reports.js';
-import { renderSettings, setLicense, editUser, hashPin, payFlow, voucherFlow, doBackup, subscriptionCard } from './settings.js';
+import { renderSettings, setLicense, setSync, editUser, hashPin, payFlow, voucherFlow, doBackup, subscriptionCard } from './settings.js';
 
 const app = document.getElementById('app');
 const NAV = [
@@ -23,8 +24,45 @@ const NAV = [
   { id: 'settings', label: 'Settings', icon: '⚙️', perm: 'settings', render: renderSettings },
 ];
 
-const lic = createLicense({ onChange: () => route() });
+const lic = createLicense({ onChange: () => { route(); if (lic.state.status === 'ok') sync.syncNow(); } });
 setLicense(lic);
+const sync = createSync({
+  getIds: async () => (lic.state.status === 'ok' ? { shopId: lic.state.shopId, deviceId: lic.state.deviceId, deviceKey: await db.kvGet('deviceKey') } : null),
+  onApplied: async ({ wiped }) => {
+    await loadAll();
+    if (S.user) S.user = S.users.find((u) => u.id === S.user.id && u.active !== false) || null;
+    if (wiped) toast('The owner started fresh: this till was cleared.');
+    if (!routeKey.startsWith('app') || !S.user) return route();
+    refreshView();
+  },
+  onStatus: () => syncBadge(),
+  onLocked: () => lic.checkin(usage),
+});
+setSync(sync);
+
+// Show new data from other tills, without disturbing someone who is typing or in a dialog.
+function refreshView() {
+  // Wait while a window is open or the user is typing; an empty focused box (the sell search) is fine.
+  const a = document.activeElement;
+  const typing = a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && (a.tagName === 'SELECT' || a.value !== '');
+  if (document.querySelector('.modal-wrap') || typing) { clearTimeout(refreshView.t); refreshView.t = setTimeout(refreshView, 3000); return; }
+  if (!routeKey.startsWith('app')) return;
+  const focusId = a && a.id;
+  navigate(S.view, true);
+  if (focusId) { const el = document.getElementById(focusId); if (el && el.tagName === 'INPUT') el.focus(); }
+}
+
+function syncBadge() {
+  const el = document.getElementById('sync');
+  if (!el) return;
+  const st = sync.state;
+  const online = navigator.onLine;
+  if (!online) { el.textContent = st.pending ? `${st.pending} waiting` : ''; el.className = 'sync-badge wait'; el.title = 'Offline: changes are saved and will sync when internet returns'; return; }
+  if (st.error) { el.textContent = 'Sync problem'; el.className = 'sync-badge bad'; el.title = st.error; return; }
+  if (st.pending) { el.textContent = `Syncing ${st.pending}…`; el.className = 'sync-badge wait'; el.title = 'Sending changes to your other tills'; return; }
+  el.textContent = st.lastSync ? '☁ Synced' : ''; el.className = 'sync-badge ok';
+  el.title = st.lastSync ? `All tills up to date (last sync ${new Date(st.lastSync).toLocaleTimeString()})` : '';
+}
 let routeKey = '';
 
 async function usage() {
@@ -182,7 +220,11 @@ async function linkFlow() {
     try {
       await lic.link(f.code.value.trim(), f.dn.value.trim());
       m.close();
-      if (lic.state.shop?.name) await saveSettings({ bizName: lic.state.shop.name });
+      const wait = modal('<div class="modal-body center"><div class="info-box"><div class="spinner"></div> Downloading your shop’s products, customers and staff…</div></div>', { dismissable: false });
+      await sync.syncNow();
+      wait.close();
+      await loadAll();
+      if (lic.state.shop?.name && S.settings.bizName === 'My Shop') await saveSettings({ bizName: lic.state.shop.name });
       route(true);
     } catch (err) { toast(navigator.onLine ? err.message : 'You need internet to link', 'err'); }
   };
@@ -309,6 +351,7 @@ function renderShell() {
     <header class="top">
       <div class="brand"><span class="logo">T</span><span class="biz">${esc(S.settings.bizName)}</span></div>
       <div class="top-right">
+        <span id="sync" class="sync-badge"></span>
         <span id="net" class="net"></span>
         <button class="chip sub-chip" id="sub-chip"></button>
         <button class="user-btn" id="user-btn"><span class="avatar">${esc(S.user.name[0])}</span><span class="hide-sm">${esc(S.user.name)}</span></button>
@@ -333,14 +376,15 @@ function renderShell() {
   updateTopbar();
 }
 
-function navigate(id) {
+function navigate(id, keepScroll = false) {
   const item = navItems().find((n) => n.id === id) || navItems()[0];
   S.view = item.id;
   $$('[data-nav]', app).forEach((a) => a.classList.toggle('on', a.dataset.nav === item.id));
   const main = $('#main', app);
   main.className = 'view-' + item.id;
-  main.scrollTop = 0;
+  const y = main.scrollTop;
   item.render(main);
+  main.scrollTop = keepScroll ? y : 0;
 }
 window.addEventListener('hashchange', () => { if (routeKey.startsWith('app')) navigate(location.hash.slice(1)); });
 document.addEventListener('tengesa:shell', () => { if (routeKey.startsWith('app')) { const b = $('.biz', app); if (b) b.textContent = S.settings.bizName; } });
@@ -353,6 +397,7 @@ async function updateTopbar() {
   net.className = 'net ' + (online ? 'on' : 'off');
   net.title = online ? 'Online' : 'Offline – still working';
   net.textContent = online ? '' : 'Offline';
+  syncBadge();
   const c = L.claims;
   const daysLeft = c ? Math.ceil((c.pu - Date.now()) / DAY) : null;
   const chip = $('#sub-chip', app);
@@ -437,7 +482,7 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); wind
     await loadAll();
     await lic.evaluate();
     route(true);
-    lic.start(usage).then(() => route());
+    lic.start(usage).then(() => { route(); sync.start(); });
   } catch (e) {
     console.error(e);
     app.innerHTML = `<div class="setup"><div class="setup-card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p class="muted small">This app needs a modern browser (Chrome, Edge, Firefox or Safari) and must be opened over https.</p><button class="btn primary" onclick="location.reload()">Reload</button></div></div>`;

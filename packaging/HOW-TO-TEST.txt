@@ -2,7 +2,7 @@ TENGESA POS - HOW TO TEST ON YOUR LAPTOP
 ========================================
 
 1. INSTALL NODE.JS (one time only)
-   - Go to https://nodejs.org and download the "LTS" version (22 or newer).
+   - Go to https://nodejs.org and download the "LTS" version (22.5 or newer; 24 is fine).
    - Install it like any program (keep clicking Next).
 
 2. START TENGESA
@@ -43,10 +43,17 @@ TEST OFFLINE
  [ ] Turn off your Wi-Fi (or close the black window). Refresh the till - it still opens and sells.
      (Your laptop is the server here, so keep the black window open for everything else.)
 
-A SECOND TILL
+A SECOND TILL (SYNC)
  [ ] Open the till in a different browser (e.g. Edge if you used Chrome) - it acts as a new device.
  [ ] In the admin, set your shop's plan to "Business" (allows 3 devices).
- [ ] On the first till: Settings -> Subscription -> Get link code. On the second: "Link to my shop".
+ [ ] On the first till: Settings -> Subscription -> "+ Add a till or phone". Note the 6-digit code.
+ [ ] On the second browser: click "Link to my shop", type the code. It downloads your products
+     and staff, then asks for your PIN.
+ [ ] Sell the same product on both tills. Within about 20 seconds both show the same stock.
+ [ ] Change a price on one till - it appears on the other.
+ [ ] Make a credit sale on one till - the debt shows on the other.
+ [ ] Cash-up only counts that till's own cash. Reports -> "By till" shows both.
+ [ ] The top bar shows "Synced", "2 waiting" (not sent yet) or "Offline".
 
 GOOD TO KNOW
  - Everything you do stays on your laptop. Delete the folder server/data to start completely fresh

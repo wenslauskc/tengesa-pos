@@ -95,10 +95,10 @@ async function refundSale(sale, reason) {
   }
   await db.tx(['sales', 'products', 'stockMoves', 'customers', 'custTx'], (w) => {
     w.put('sales', sale);
-    touched.forEach((p) => w.put('products', p));
+    touched.forEach((p) => w.put('products', p, { local: true }));
     moves.forEach((mv) => w.put('stockMoves', mv));
     if (cust && ctx.length) {
-      w.put('customers', cust);
+      w.put('customers', cust, { local: true });
       ctx.forEach((x) => w.put('custTx', { id: uid('c'), customerId: cust.id, ts, type: 'refund', ref: sale.no, userName: S.user.name, ...x }));
     }
   });
@@ -170,12 +170,14 @@ export function addExpense(done) {
 }
 
 // ------------------------------------------------------------------ CASH-UP (end of day / shift)
-export async function cashPosition(from, to) {
+export async function cashPosition(from, to, dev) {
+  const mine = (x) => !dev || !x.dev || x.dev === dev; // each till has its own cash drawer
   const [sales, txs, exps] = await Promise.all([db.all('sales'), db.range('custTx', 'ts', from, to), db.range('expenses', 'ts', from, to)]);
   const codes = curs().map((c) => c.code);
   const z = () => Object.fromEntries(codes.map((c) => [c, 0]));
   const r = { cashSales: z(), change: z(), debtPaid: z(), expenses: z(), refunds: z(), other: {}, salesTotal: 0, salesCount: 0, refundsTotal: 0 };
   for (const s of sales) {
+    if (!mine(s)) continue;
     if (s.ts >= from && s.ts <= to) {
       r.salesTotal += s.total; r.salesCount++;
       for (const p of s.payments) {
@@ -189,22 +191,23 @@ export async function cashPosition(from, to) {
       for (const [c, v] of Object.entries(s.refundCash || {})) r.refunds[c] = (r.refunds[c] || 0) + v;
     }
   }
-  for (const t of txs) if (t.type === 'payment' && t.method === 'cash') r.debtPaid[t.currency] = (r.debtPaid[t.currency] || 0) + t.curAmount;
-  for (const e of exps) if (e.fromTill) r.expenses[e.currency] = (r.expenses[e.currency] || 0) + e.curAmount;
+  for (const t of txs) if (mine(t) && t.type === 'payment' && t.method === 'cash') r.debtPaid[t.currency] = (r.debtPaid[t.currency] || 0) + t.curAmount;
+  for (const e of exps) if (mine(e) && e.fromTill) r.expenses[e.currency] = (r.expenses[e.currency] || 0) + e.curAmount;
   return r;
 }
 
 export async function renderCashup(el) {
-  const last = (await db.all('cashups')).sort((a, b) => b.ts - a.ts);
+  const dev = await db.kvGet('device');
+  const last = (await db.all('cashups')).filter((c) => !c.dev || c.dev === dev).sort((a, b) => b.ts - a.ts);
   const prev = last[0];
   const from = prev ? prev.ts + 1 : startOfDay();
   const to = Date.now();
-  const pos = await cashPosition(from, to);
+  const pos = await cashPosition(from, to, dev);
   const codes = curs().map((c) => c.code);
   const float = (c) => (prev && prev.leaveFloat ? prev.leaveFloat[c] || 0 : 0);
   const expected = Object.fromEntries(codes.map((c) => [c, float(c) + pos.cashSales[c] - pos.change[c] + pos.debtPaid[c] - pos.expenses[c] - pos.refunds[c]]));
   el.innerHTML = `
-    <div class="page-head"><h2>Cash-up (end of day)</h2></div>
+    <div class="page-head"><h2>Cash-up (end of day)</h2><span class="tag">This till only</span></div>
     <p class="muted">Since ${prev ? `last cash-up ${fmtDateTime(prev.ts)} by ${esc(prev.userName)}` : `start of today ${fmtDate(from)}`}. Sales: <b>${money(pos.salesTotal)}</b> (${pos.salesCount})</p>
     <div class="card">
       <div class="table-wrap"><table class="table cashup">

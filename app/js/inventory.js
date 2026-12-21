@@ -169,7 +169,7 @@ async function importCSV(file) {
   const ix = (n) => head.indexOf(n);
   if (ix('name') < 0 || ix('price') < 0) return toast('CSV needs at least "name" and "price" columns', 'err');
   let added = 0, updated = 0;
-  await db.tx(['products'], (w) => {
+  await db.tx(['products', 'stockMoves'], (w) => {
     for (const r of rowsIn) {
       const name = (r[ix('name')] || '').trim();
       if (!name) continue;
@@ -186,6 +186,7 @@ async function importCSV(file) {
       if (isNew) p.stock = parseFloat(val('stock', 0)) || 0;
       if (ix('low_stock') >= 0 && r[ix('low_stock')] !== '') p.lowStock = parseFloat(r[ix('low_stock')]);
       w.put('products', p);
+      if (isNew && p.trackStock && p.stock) w.put('stockMoves', { id: uid('m'), ts: Date.now(), productId: p.id, name: p.name, qty: p.stock, type: 'opening', userName: S.user.name, after: p.stock });
       if (isNew) { S.products.push(p); added++; } else updated++;
     }
   });
@@ -312,7 +313,7 @@ function adjustStock() {
     if (!p || !qty) return toast('Choose product and quantity', 'err');
     p.stock = Math.round((p.stock + qty) * 1000) / 1000;
     await db.tx(['products', 'stockMoves'], (w) => {
-      w.put('products', p);
+      w.put('products', p, { local: true });
       w.put('stockMoves', { id: uid('m'), ts: Date.now(), productId: p.id, name: p.name, qty, type: 'adjust', reason: f.reason.value, cost: p.cost, userName: S.user.name, after: p.stock });
     });
     m.close();
@@ -349,7 +350,7 @@ function stockTake() {
       for (const c of changes) {
         const diff = Math.round((c.counted - c.p.stock) * 1000) / 1000;
         c.p.stock = c.counted;
-        w.put('products', c.p);
+        w.put('products', c.p, { local: true });
         w.put('stockMoves', { id: uid('m'), ts, productId: c.p.id, name: c.p.name, qty: diff, type: 'stock take', cost: c.p.cost, userName: S.user.name, after: c.counted });
       }
     });

@@ -6,6 +6,8 @@ import { APP_VERSION } from './license.js';
 
 let lic; // license controller, set by main
 export const setLicense = (l) => { lic = l; };
+let sync;
+export const setSync = (s) => { sync = s; };
 let tab = 'business';
 
 export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
@@ -199,14 +201,24 @@ function subscription(el) {
       <button class="btn" id="sub-code">🎟 Enter voucher code</button>
     </div>
     <div class="card">
-      <h3>Add another till or phone</h3>
-      <p class="muted small">Get a code here, then on the new device choose “Link to my shop”. Each device keeps its own sales & stock.</p>
-      <button class="btn" id="sub-link">Get link code</button> <span id="link-out"></span>
+      <h3>Tills & sync</h3>
+      <p class="muted small">All your tills share products, prices, stock, customers, debts, staff and sales. Each till keeps working without internet and catches up when it is back online. Your data is also safely backed up online.</p>
+      <p id="sync-line" class="small"></p>
+      <div class="btn-row"><button class="btn" id="sync-now">↻ Sync now</button><button class="btn primary" id="sub-link">+ Add a till or phone</button></div>
+      <span id="link-out"></span>
+      ${(L.shop?.tills && Object.keys(L.shop.tills).length) ? `<div class="list">${Object.entries(L.shop.tills).map(([id, n]) => `<div class="list-row"><span class="grow">${esc(n)}</span>${id === L.deviceId ? '<span class="tag good">this till</span>' : ''}</div>`).join('')}</div>` : ''}
+      <p class="muted small">Your plan allows ${L.shop?.deviceLimit || 1} till(s). Need more? Choose a bigger plan under “Pay / Renew”.</p>
     </div>
     ${sup.phone ? `<div class="card"><h3>Need help?</h3><p>${esc(sup.name || 'Support')}: <b>${esc(sup.phone)}</b></p>
       <a class="btn wa" target="_blank" href="${whatsappLink(sup.phone, `Hi, I need help with Tengesa POS. Shop ID ${L.shopId}, device ${L.deviceId}.`)}">WhatsApp support</a></div>` : ''}
     <p class="muted small">Tengesa POS v${APP_VERSION}</p>
   </div>`;
+  const line = () => {
+    const st = sync.state;
+    $('#sync-line', el).innerHTML = st.pending ? `⏳ ${st.pending} change(s) waiting to sync${navigator.onLine ? '' : ' (offline)'}` : st.lastSync ? `✅ Up to date · last synced ${new Date(st.lastSync).toLocaleTimeString()}` : 'Not synced yet';
+  };
+  line();
+  $('#sync-now', el).onclick = async () => { await sync.syncNow(); line(); toast(sync.state.error ? sync.state.error : 'Synced', sync.state.error ? 'err' : 'ok'); };
   $('#sub-pay', el).onclick = () => payFlow(() => subscription(el));
   $('#sub-code', el).onclick = () => voucherFlow(() => subscription(el));
   $('#sub-link', el).onclick = async () => {
@@ -319,7 +331,7 @@ async function data(el) {
     </div>
     <div class="card danger-zone">
       <h3>Start fresh</h3>
-      <p class="muted">Delete all products, sales, customers and staff on this device. Your subscription is kept.</p>
+      <p class="muted">Delete all products, sales, stock, customers and expenses <b>on every till</b> of this shop. Staff PINs, settings and your subscription are kept. A backup is downloaded first.</p>
       <button class="btn danger" id="d-wipe">Delete all shop data</button>
     </div>
   </div>`;
@@ -346,10 +358,10 @@ async function data(el) {
   $('#d-wipe', el).onclick = async () => {
     const t = await promptBox('Type DELETE to erase all shop data on this device');
     if (t !== 'DELETE') return;
+    if (!navigator.onLine) return toast('Connect to the internet so all your tills are cleared together', 'err');
     await doBackup();
-    await db.wipeAll();
-    await db.kvSet('settings', null);
-    toast('Data erased (a backup was downloaded first)');
+    try { await sync.resetShop(); } catch (e) { return toast(e.message, 'err'); }
+    toast('Data erased on all tills (a backup was downloaded first)');
     setTimeout(() => location.reload(), 1200);
   };
 }
