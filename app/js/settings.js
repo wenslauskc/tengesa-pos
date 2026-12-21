@@ -1,0 +1,354 @@
+import * as db from './db.js';
+import { S, saveSettings, ROLES, money, baseCur } from './state.js';
+import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink } from './util.js';
+import { BUSINESS_TYPES } from './templates.js';
+import { APP_VERSION } from './license.js';
+
+let lic; // license controller, set by main
+export const setLicense = (l) => { lic = l; };
+let tab = 'business';
+
+export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
+
+export function renderSettings(el, initialTab) {
+  if (initialTab) tab = initialTab;
+  const tabs = [['business', 'Business'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
+  el.innerHTML = `<div class="page-head"><h2>Settings</h2></div>
+    <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
+    <div id="set-body"></div>`;
+  $$('[data-t]', el).forEach((b) => b.onclick = () => { tab = b.dataset.t; renderSettings(el); });
+  const body = $('#set-body', el);
+  ({ business, money: moneyTab, receipt, users, subscription, data })[tab](body, el);
+}
+
+function bindForm(form, keys, after) {
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const patch = {};
+    for (const k of keys) {
+      const i = form.elements[k];
+      if (!i) continue;
+      patch[k] = i.type === 'checkbox' ? i.checked : i.type === 'number' ? Number(i.value) : i.value.trim();
+    }
+    await saveSettings(patch);
+    toast('Settings saved');
+    after && after();
+  };
+}
+
+function business(el, page) {
+  const s = S.settings;
+  el.innerHTML = `<form class="card form narrow">
+    <label>Business name<input class="input" name="bizName" value="${esc(s.bizName)}" required></label>
+    <label>Type of business<select class="input" name="bizType">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.bizType ? 'selected' : ''}>${v.icon} ${esc(v.label)}</option>`).join('')}</select></label>
+    <label>Phone<input class="input" name="phone" value="${esc(s.phone)}"></label>
+    <label>Address<input class="input" name="address" value="${esc(s.address)}" placeholder="e.g. Shop 4, Main Street"></label>
+    <label>Town / City<input class="input" name="city" value="${esc(s.city)}" placeholder="e.g. Harare, Bulawayo, Mutare"></label>
+    <div class="row"><label class="grow">BP / TIN number<input class="input" name="taxId" value="${esc(s.taxId)}"></label>
+    <label class="grow">VAT number<input class="input" name="vatNo" value="${esc(s.vatNo)}"></label></div>
+    <button class="btn primary">Save</button></form>`;
+  bindForm($('form', el), ['bizName', 'bizType', 'phone', 'address', 'city', 'taxId', 'vatNo'], () => { document.dispatchEvent(new Event('tengesa:shell')); });
+}
+
+function moneyTab(el) {
+  const s = S.settings;
+  el.innerHTML = `<form class="card form narrow">
+    <h3>Currencies</h3>
+    <p class="muted small">Prices are kept in <b>${esc(baseCur().code)}</b>. Update the exchange rates whenever they change; customers can pay in any currency you switch on.</p>
+    ${s.currencies.map((c, i) => `<div class="row cur-row">
+      <label class="check">${i === 0 ? '<input type="checkbox" checked disabled>' : `<input type="checkbox" name="on${i}" ${c.on ? 'checked' : ''}>`} <b>${esc(c.code)}</b></label>
+      <label class="grow">Symbol<input class="input" name="sym${i}" value="${esc(c.symbol)}"></label>
+      <label class="grow">${i === 0 ? 'Base currency' : `1 ${esc(s.currencies[0].code)} =`}<input class="input" name="rate${i}" type="number" step="any" min="0" value="${c.rate}" ${i === 0 ? 'disabled' : ''}></label>
+    </div>`).join('')}
+    <h3>VAT</h3>
+    <div class="row"><label class="grow">VAT rate %<input class="input" name="taxRate" type="number" step="0.01" min="0" value="${s.taxRate}"></label>
+    <label class="check grow"><input type="checkbox" name="taxInclusive" ${s.taxInclusive ? 'checked' : ''}> Prices already include VAT</label></div>
+    <p class="muted small">Leave at 0 if you are not VAT registered. Zimbabwe standard VAT is 15.5%.</p>
+    <button class="btn primary">Save</button></form>`;
+  const f = $('form', el);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const currencies = s.currencies.map((c, i) => ({
+      ...c, symbol: f.elements['sym' + i].value || c.code, on: i === 0 ? true : f.elements['on' + i].checked,
+      rate: i === 0 ? 1 : Math.max(0.000001, Number(f.elements['rate' + i].value) || c.rate),
+    }));
+    await saveSettings({ currencies, taxRate: Math.max(0, Number(f.taxRate.value) || 0), taxInclusive: f.taxInclusive.checked });
+    await db.kvSet('ratesUpdated', Date.now());
+    toast('Saved');
+  };
+}
+
+function receipt(el) {
+  const s = S.settings;
+  el.innerHTML = `<form class="card form narrow">
+    <h3>Receipt</h3>
+    <label>Extra line at top<input class="input" name="receiptHeader" value="${esc(s.receiptHeader)}" placeholder="e.g. Open 7 days a week"></label>
+    <label>Message at bottom<input class="input" name="receiptFooter" value="${esc(s.receiptFooter)}"></label>
+    <label>Printer paper width<select class="input" name="printerWidth"><option value="58" ${s.printerWidth == 58 ? 'selected' : ''}>58mm (small thermal)</option><option value="80" ${s.printerWidth == 80 ? 'selected' : ''}>80mm (large thermal)</option><option value="210" ${s.printerWidth == 210 ? 'selected' : ''}>A4 paper</option></select></label>
+    <label class="check"><input type="checkbox" name="autoPrint" ${s.autoPrint ? 'checked' : ''}> Print receipt automatically after every sale</label>
+    <h3>Till rules</h3>
+    <label class="check"><input type="checkbox" name="allowNegativeStock" ${s.allowNegativeStock ? 'checked' : ''}> Allow selling items even when stock shows 0</label>
+    <label class="check"><input type="checkbox" name="cashierCanEditPrice" ${s.cashierCanEditPrice ? 'checked' : ''}> Cashiers may change prices at the till</label>
+    <label class="check"><input type="checkbox" name="cashierCanDiscount" ${s.cashierCanDiscount ? 'checked' : ''}> Cashiers may give discounts</label>
+    <label>Default low-stock alert level<input class="input" name="lowStockDefault" type="number" min="0" step="any" value="${s.lowStockDefault}"></label>
+    <label>Lock screen after inactivity<select class="input" name="autoLockMin">${[[0, 'Never'], [2, '2 minutes'], [5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']].map(([v, l]) => `<option value="${v}" ${Number(s.autoLockMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <button class="btn primary">Save</button></form>`;
+  const f = $('form', el);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    await saveSettings({
+      receiptHeader: f.receiptHeader.value.trim(), receiptFooter: f.receiptFooter.value.trim(), printerWidth: Number(f.printerWidth.value),
+      autoPrint: f.autoPrint.checked, allowNegativeStock: f.allowNegativeStock.checked, cashierCanEditPrice: f.cashierCanEditPrice.checked,
+      cashierCanDiscount: f.cashierCanDiscount.checked, lowStockDefault: Number(f.lowStockDefault.value) || 0, autoLockMin: Number(f.autoLockMin.value),
+    });
+    toast('Saved');
+  };
+}
+
+function users(el) {
+  el.innerHTML = `<div class="card narrow">
+    <div class="card-head"><h3>Staff</h3><button class="btn primary small" id="u-add">+ Add staff</button></div>
+    <div class="list">${S.users.map((u) => `<div class="list-row"><span class="avatar">${esc(u.name[0] || '?')}</span>
+      <span class="grow"><b>${esc(u.name)}</b> <span class="muted small">${ROLES[u.role]}${u.active === false ? ' · disabled' : ''}</span></span>
+      <button class="btn small" data-edit="${u.id}">Edit</button></div>`).join('')}</div>
+    <p class="muted small"><b>Cashier:</b> sell, customers, cash-up. <b>Manager:</b> + products, stock, expenses, reports, refunds. <b>Owner:</b> everything incl. settings & subscription.</p>
+  </div>`;
+  $('#u-add', el).onclick = () => editUser(null, () => users(el));
+  $$('[data-edit]', el).forEach((b) => b.onclick = () => editUser(S.users.find((u) => u.id === b.dataset.edit), () => users(el)));
+}
+
+export function editUser(u, done, { forceOwner = false } = {}) {
+  const m = modal(`<div class="modal-head"><h3>${u ? 'Edit staff' : forceOwner ? 'Create owner account' : 'Add staff'}</h3></div>
+    <form class="modal-body form">
+      <label>Name<input class="input" name="name" required value="${esc(u?.name || '')}" autofocus></label>
+      <label>Role<select class="input" name="role" ${forceOwner || (u && u.id === S.user?.id) ? 'disabled' : ''}>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${(u?.role || (forceOwner ? 'owner' : 'cashier')) === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>${u ? 'New PIN (leave blank to keep)' : 'PIN (4–6 digits)'}<input class="input big pin-input" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" ${u ? '' : 'required'}></label>
+      ${u && !forceOwner ? `<label class="check"><input type="checkbox" name="active" ${u.active === false ? '' : 'checked'} ${u.id === S.user?.id ? 'disabled' : ''}> Account active</label>` : ''}
+    </form>
+    <div class="modal-foot">${u && u.id !== S.user?.id ? '<button class="btn danger-ghost" data-del>Delete</button>' : ''}<span class="spacer"></span>${forceOwner ? '' : '<button class="btn" data-close>Cancel</button>'}<button class="btn primary" data-ok>Save</button></div>`, { dismissable: !forceOwner });
+  const f = $('form', m.el);
+  const go = async (e) => {
+    e && e.preventDefault();
+    const name = f.name.value.trim();
+    const pin = f.pin.value.trim();
+    if (!name) return toast('Enter a name', 'err');
+    if ((!u || pin) && !/^\d{4,6}$/.test(pin)) return toast('PIN must be 4 to 6 numbers', 'err');
+    const role = forceOwner ? 'owner' : f.role.disabled ? u.role : f.role.value;
+    if (u && u.role === 'owner' && role !== 'owner' && S.users.filter((x) => x.role === 'owner' && x.active !== false).length < 2) return toast('You need at least one owner', 'err');
+    const obj = u || { id: uid('u'), createdAt: Date.now(), active: true };
+    obj.name = name; obj.role = role;
+    if (f.active && !f.active.disabled) obj.active = f.active.checked;
+    if (pin) {
+      const clash = await Promise.all(S.users.filter((x) => x !== u && x.active !== false).map(async (x) => (await hashPin(pin, x.salt)) === x.pinHash));
+      if (clash.some(Boolean)) return toast('Another staff member uses that PIN. Choose a different one.', 'err');
+      obj.salt = uid();
+      obj.pinHash = await hashPin(pin, obj.salt);
+    }
+    await db.put('users', obj);
+    if (!u) S.users.push(obj);
+    m.close();
+    toast('Saved');
+    done && done(obj);
+  };
+  f.onsubmit = go;
+  $('[data-ok]', m.el).onclick = go;
+  const d = $('[data-del]', m.el);
+  if (d) d.onclick = async () => {
+    if (u.role === 'owner' && S.users.filter((x) => x.role === 'owner').length < 2) return toast('You need at least one owner', 'err');
+    if (!(await confirmBox(`Delete ${u.name}? Their past sales stay in the records.`, { danger: true, ok: 'Delete' }))) return;
+    await db.del('users', u.id);
+    S.users = S.users.filter((x) => x !== u);
+    m.close();
+    done && done();
+  };
+}
+
+// ------------------------------------------------------------------ SUBSCRIPTION
+export function subscriptionCard() {
+  const L = lic.state;
+  const shop = L.shop || {};
+  const c = L.claims;
+  const pu = (c && c.pu) || shop.paidUntil;
+  const daysLeft = pu ? Math.ceil((pu - Date.now()) / DAY) : 0;
+  const trial = c ? c.trial : shop.isTrial;
+  const planName = (L.info?.plans?.[c?.plan || shop.plan]?.name) || 'Starter';
+  return `<div class="card sub-card ${daysLeft <= 3 ? 'warn' : ''}">
+    <div class="muted">${trial ? 'Free trial' : `${esc(planName)} plan`}</div>
+    <div class="stat-v">${pu ? (daysLeft >= 0 ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : `Expired ${-daysLeft} day(s) ago`) : '—'}</div>
+    <div class="muted small">${pu ? `Paid until ${fmtDate(pu)}` : ''}${L.lastCheckin ? ` · checked ${fmtDateTime(L.lastCheckin)}` : ''}</div>
+    <div class="muted small">Shop ID: <b>${esc(L.shopId || '—')}</b> · Device ID: <b>${esc(L.deviceId || '—')}</b></div>
+  </div>`;
+}
+
+function subscription(el) {
+  const L = lic.state;
+  const sup = L.info?.support || {};
+  el.innerHTML = `<div class="narrow">
+    ${subscriptionCard()}
+    <div class="btn-row">
+      <button class="btn primary big" id="sub-pay">💳 Pay / Renew subscription</button>
+      <button class="btn" id="sub-code">🎟 Enter voucher code</button>
+    </div>
+    <div class="card">
+      <h3>Add another till or phone</h3>
+      <p class="muted small">Get a code here, then on the new device choose “Link to my shop”. Each device keeps its own sales & stock.</p>
+      <button class="btn" id="sub-link">Get link code</button> <span id="link-out"></span>
+    </div>
+    ${sup.phone ? `<div class="card"><h3>Need help?</h3><p>${esc(sup.name || 'Support')}: <b>${esc(sup.phone)}</b></p>
+      <a class="btn wa" target="_blank" href="${whatsappLink(sup.phone, `Hi, I need help with Tengesa POS. Shop ID ${L.shopId}, device ${L.deviceId}.`)}">WhatsApp support</a></div>` : ''}
+    <p class="muted small">Tengesa POS v${APP_VERSION}</p>
+  </div>`;
+  $('#sub-pay', el).onclick = () => payFlow(() => subscription(el));
+  $('#sub-code', el).onclick = () => voucherFlow(() => subscription(el));
+  $('#sub-link', el).onclick = async () => {
+    try {
+      const r = await lic.linkCode();
+      $('#link-out', el).innerHTML = `Code: <b class="big-code">${r.code}</b> <span class="muted small">(valid ${r.expiresInMinutes} min)</span>`;
+    } catch (e) { toast(navigator.onLine ? e.message : 'You need internet to link a device', 'err'); }
+  };
+}
+
+export async function voucherFlow(done) {
+  const code = await promptBox('Enter voucher code', { placeholder: 'TNG…', ok: 'Activate' });
+  if (!code) return;
+  try {
+    await lic.redeem(code);
+    toast('Voucher applied. Thank you!');
+    done && done();
+  } catch (e) { toast(navigator.onLine ? e.message : 'You need internet to use a voucher', 'err'); }
+}
+
+export async function payFlow(done) {
+  let info = lic.state.info;
+  try { info = await lic.info(); } catch { /* offline: use cached */ }
+  if (!navigator.onLine) return toast('Connect to the internet to pay', 'err');
+  if (!info || !info.plans) return toast('Could not load plans. Check your internet.', 'err');
+  const plans = info.plans;
+  const curPlan = lic.state.claims?.plan || lic.state.shop?.plan || 'starter';
+  const st = { plan: plans[curPlan] ? curPlan : Object.keys(plans)[0], months: 1, method: 'ecocash' };
+  const price = () => {
+    const charged = st.months === 12 ? info.yearlyMonthsCharged || 10 : st.months;
+    return Math.round(plans[st.plan].price * charged * 100) / 100;
+  };
+  const m = modal('<div id="payf"></div>', { wide: true });
+  const box = $('#payf', m.el);
+  const draw = () => {
+    box.innerHTML = `<div class="modal-head"><h3>Pay for Tengesa POS</h3><button class="btn ghost" data-close>✕</button></div>
+      <div class="modal-body">
+        ${info.payments?.simulated ? '<div class="warn-box">DEMO MODE — no real money is charged. (Set up Paynow on the server to take real payments.)</div>' : ''}
+        <div class="plans">${Object.entries(plans).map(([k, p]) => `<button class="plan ${k === st.plan ? 'on' : ''}" data-plan="${k}">
+          <b>${esc(p.name)}</b><span class="plan-price">$${p.price}<small>/month</small></span><span class="muted small">${esc(p.desc || '')}</span></button>`).join('')}</div>
+        <div class="field-label">How long?</div>
+        <div class="seg">${[1, 3, 6, 12].map((n) => `<button class="${n === st.months ? 'on' : ''}" data-m="${n}">${n === 12 ? '12 months 🎁' : n + ' month' + (n > 1 ? 's' : '')}</button>`).join('')}</div>
+        ${st.months === 12 ? `<p class="green small">Pay ${info.yearlyMonthsCharged || 10} months, get 12!</p>` : ''}
+        <div class="field-label">Pay with</div>
+        <div class="seg wrap">${[['ecocash', 'EcoCash'], ['onemoney', 'OneMoney'], ['innbucks', 'InnBucks'], ['web', 'Visa / Mastercard / ZimSwitch']].map(([k, v]) => `<button class="${k === st.method ? 'on' : ''}" data-meth="${k}">${v}</button>`).join('')}</div>
+        ${st.method !== 'web' ? `<label class="form">Mobile number<input class="input big" id="pay-phone" type="tel" inputmode="tel" placeholder="0771234567" value="${esc(st.phone || '')}"></label>` : '<p class="muted small">You will be taken to the secure Paynow page to pay by card.</p>'}
+        <div class="pay-total">Total: <b>US$${price().toFixed(2)}</b></div>
+        <div id="pay-status"></div>
+      </div>
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary big" id="pay-go">Pay US$${price().toFixed(2)}</button></div>`;
+    $('[data-close]', box).onclick = m.close;
+    $$('[data-close]', box).forEach((b) => b.onclick = m.close);
+    $$('[data-plan]', box).forEach((b) => b.onclick = () => { st.plan = b.dataset.plan; draw(); });
+    $$('[data-m]', box).forEach((b) => b.onclick = () => { st.months = Number(b.dataset.m); draw(); });
+    $$('[data-meth]', box).forEach((b) => b.onclick = () => { st.phone = $('#pay-phone', box)?.value; st.method = b.dataset.meth; draw(); });
+    $('#pay-go', box).onclick = start;
+  };
+  async function start() {
+    const btn = $('#pay-go', box);
+    const status = $('#pay-status', box);
+    const phone = $('#pay-phone', box)?.value || '';
+    btn.disabled = true;
+    status.innerHTML = '<div class="info-box">Starting payment…</div>';
+    try {
+      const r = await lic.pay({ plan: st.plan, months: st.months, method: st.method, phone });
+      if (r.redirectUrl) window.open(r.redirectUrl, '_blank');
+      status.innerHTML = `<div class="info-box"><div class="spinner"></div> ${esc(r.instructions || (st.method === 'web' ? 'Complete payment in the Paynow window…' : 'Check your phone and enter your PIN to approve the payment…'))}
+        ${r.innbucksCode ? `<div>InnBucks code: <b class="big-code">${esc(r.innbucksCode)}</b></div>` : ''}</div>`;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 5 * 60000 && box.isConnected) {
+        await new Promise((res) => setTimeout(res, 4000));
+        const s = await lic.payStatus(r.paymentId).catch(() => null);
+        if (!s) continue;
+        if (s.status === 'paid') {
+          toast('✅ Payment received. Thank you! Your subscription is active.');
+          if (!box.isConnected) { done && done(); return; }
+          status.innerHTML = '<div class="ok-box">✅ Payment received. Thank you! Your subscription is active.</div>';
+          btn.textContent = 'Done';
+          btn.disabled = false;
+          btn.onclick = () => { m.close(); done && done(); };
+          return;
+        }
+        if (s.status === 'failed') throw new Error(`Payment ${s.error || 'failed'}. Please try again.`);
+      }
+      if (box.isConnected) throw new Error('We have not received confirmation yet. If money left your account it will be applied automatically within a few minutes.');
+    } catch (e) {
+      if (!box.isConnected) return;
+      status.innerHTML = `<div class="warn-box">${esc(e.message)}</div>`;
+      btn.disabled = false;
+    }
+  }
+  draw();
+}
+
+// ------------------------------------------------------------------ DATA
+async function data(el) {
+  const last = await db.kvGet('lastBackup');
+  el.innerHTML = `<div class="narrow">
+    <div class="card">
+      <h3>Backup</h3>
+      <p class="muted">All your sales and stock are stored on this device. Download a backup at least once a week and keep it safe (send it to yourself on WhatsApp/email or Google Drive). If the phone is lost or broken, you can restore everything on a new one.</p>
+      <p class="${!last || Date.now() - last > 7 * DAY ? 'red' : 'green'} small">Last backup: ${last ? fmtDateTime(last) : 'never'}</p>
+      <div class="btn-row"><button class="btn primary" id="d-backup">⬇ Download backup</button><button class="btn" id="d-share">Share backup…</button></div>
+    </div>
+    <div class="card">
+      <h3>Restore</h3>
+      <p class="muted">Replace everything on this device with a backup file.</p>
+      <button class="btn" id="d-restore">⬆ Restore from file</button>
+      <input type="file" id="d-file" accept=".json,application/json" hidden>
+    </div>
+    <div class="card danger-zone">
+      <h3>Start fresh</h3>
+      <p class="muted">Delete all products, sales, customers and staff on this device. Your subscription is kept.</p>
+      <button class="btn danger" id="d-wipe">Delete all shop data</button>
+    </div>
+  </div>`;
+  $('#d-backup', el).onclick = async () => { await doBackup(); data(el); };
+  $('#d-share', el).onclick = async () => {
+    const dump = await db.exportAll();
+    const file = new File([JSON.stringify(dump)], backupName(), { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Tengesa POS backup' }); await db.kvSet('lastBackup', Date.now()); data(el); } catch { /* cancelled */ }
+    } else { await doBackup(); data(el); }
+  };
+  $('#d-restore', el).onclick = () => $('#d-file', el).click();
+  $('#d-file', el).onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const dump = JSON.parse(await f.text());
+      if (!(await confirmBox(`Restore backup from ${dump.exportedAt ? fmtDateTime(dump.exportedAt) : 'file'}? Everything on this device will be replaced.`, { danger: true, ok: 'Restore' }))) return;
+      await db.importAll(dump);
+      toast('Restored. Reloading…');
+      setTimeout(() => location.reload(), 800);
+    } catch (err) { toast(err.message || 'Could not read that file', 'err'); }
+  };
+  $('#d-wipe', el).onclick = async () => {
+    const t = await promptBox('Type DELETE to erase all shop data on this device');
+    if (t !== 'DELETE') return;
+    await doBackup();
+    await db.wipeAll();
+    await db.kvSet('settings', null);
+    toast('Data erased (a backup was downloaded first)');
+    setTimeout(() => location.reload(), 1200);
+  };
+}
+const backupName = () => `tengesa-backup-${(S.settings.bizName || 'shop').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${isoDay(Date.now())}.json`;
+export async function doBackup() {
+  const dump = await db.exportAll();
+  download(backupName(), JSON.stringify(dump));
+  await db.kvSet('lastBackup', Date.now());
+  toast('Backup downloaded');
+}
+export { money };

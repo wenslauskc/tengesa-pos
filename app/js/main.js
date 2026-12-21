@@ -1,0 +1,440 @@
+import * as db from './db.js';
+import { S, loadAll, saveSettings, can, ROLES, curs, money } from './state.js';
+import { $, $$, esc, uid, toast, modal, startOfDay, DAY, whatsappLink, fmtDate } from './util.js';
+import { createLicense, LOCK_TEXT } from './license.js';
+import { BUSINESS_TYPES, DEFAULT_CURRENCIES } from './templates.js';
+import { renderSell, sellKeyHandler } from './sell.js';
+import { renderSales, renderExpenses, renderCashup } from './views.js';
+import { renderProducts, renderStock } from './inventory.js';
+import { renderCustomers } from './customers.js';
+import { renderReports } from './reports.js';
+import { renderSettings, setLicense, editUser, hashPin, payFlow, voucherFlow, doBackup, subscriptionCard } from './settings.js';
+
+const app = document.getElementById('app');
+const NAV = [
+  { id: 'sell', label: 'Sell', icon: '🛒', perm: 'sell', render: renderSell },
+  { id: 'sales', label: 'Sales', icon: '🧾', perm: 'sales', render: renderSales },
+  { id: 'products', label: 'Products', icon: '📦', perm: 'products', render: renderProducts },
+  { id: 'stock', label: 'Stock', icon: '🏬', perm: 'stock', render: renderStock },
+  { id: 'customers', label: 'Customers', icon: '👥', perm: 'customers', render: renderCustomers },
+  { id: 'expenses', label: 'Expenses', icon: '💸', perm: 'expenses', render: renderExpenses },
+  { id: 'reports', label: 'Reports', icon: '📊', perm: 'reports', render: renderReports },
+  { id: 'cashup', label: 'Cash-up', icon: '💰', perm: 'cashup', render: renderCashup },
+  { id: 'settings', label: 'Settings', icon: '⚙️', perm: 'settings', render: renderSettings },
+];
+
+const lic = createLicense({ onChange: () => route() });
+setLicense(lic);
+let routeKey = '';
+
+async function usage() {
+  const t = startOfDay();
+  const [today, month] = await Promise.all([db.range('sales', 'ts', t, Date.now()), db.range('sales', 'ts', Date.now() - 30 * DAY, Date.now())]);
+  return { products: S.products.length, salesToday: today.length, sales30: month.length };
+}
+
+function route(force = false) {
+  const L = lic.state;
+  let screen;
+  if (L.reason === 'unregistered') screen = 'setup';
+  else if (L.status === 'locked') screen = 'lock:' + L.reason;
+  else if (!S.users.length) screen = 'owner';
+  else if (!S.user) screen = 'login';
+  else screen = 'app:' + S.user.id;
+  if (screen === routeKey && !force) { if (screen.startsWith('app')) updateTopbar(); return; }
+  routeKey = screen;
+  document.querySelectorAll('.modal-wrap').forEach((m) => m.remove());
+  if (screen === 'setup') renderSetup();
+  else if (screen.startsWith('lock')) renderLock();
+  else if (screen === 'owner') renderFirstOwner();
+  else if (screen === 'login') renderLogin();
+  else renderShell();
+}
+
+// ------------------------------------------------------------------ SETUP WIZARD
+function renderSetup() {
+  const st = { step: 1, type: 'tuckshop', zig: 26.8, zar: false, samples: true };
+  const draw = () => {
+    let body = '';
+    if (st.step === 1) {
+      body = `<div class="hero-logo">T</div>
+        <h1>Tengesa POS</h1>
+        <p class="lead">The simple till for every Zimbabwean business. Sell, track stock, manage debts and see your profit — even with no internet.</p>
+        <ul class="ticks"><li>USD, ZiG & Rand, EcoCash, swipe — all in one sale</li><li>Works offline on your phone, tablet or laptop</li><li>Receipts on WhatsApp or a thermal printer</li><li>Know your profit every day</li></ul>
+        <button class="btn primary big block" data-go="2">Start free trial →</button>
+        <div class="or">already registered?</div>
+        <div class="btn-row center"><button class="btn" id="w-link">Link to my shop</button><button class="btn" id="w-offline">Paste license from support</button></div>
+        <p class="muted small center">This device: <b>${esc(lic.state.deviceId || '')}</b></p>`;
+    } else if (st.step === 2) {
+      body = `<h2>What kind of business?</h2>
+        <div class="type-grid">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<button class="type ${k === st.type ? 'on' : ''}" data-type="${k}"><span>${v.icon}</span>${esc(v.label)}</button>`).join('')}</div>
+        <div class="btn-row"><button class="btn" data-go="1">← Back</button><span class="spacer"></span><button class="btn primary big" data-go="3">Next →</button></div>`;
+    } else if (st.step === 3) {
+      body = `<h2>Your business</h2>
+        <form class="form" id="w-biz">
+          <label>Business name *<input class="input big" name="bizName" required value="${esc(st.bizName || '')}" placeholder="e.g. Mai Tendai General Dealer" autofocus></label>
+          <label>Your name *<input class="input" name="ownerName" required value="${esc(st.ownerName || '')}"></label>
+          <label>Phone (WhatsApp) *<input class="input" name="phone" type="tel" required value="${esc(st.phone || '')}" placeholder="0771234567"></label>
+          <div class="row"><label class="grow">Town / City<input class="input" name="city" value="${esc(st.city || '')}" placeholder="e.g. Gweru"></label>
+          <label class="grow">Email (optional)<input class="input" name="email" type="email" value="${esc(st.email || '')}"></label></div>
+        </form>
+        <div class="btn-row"><button class="btn" data-go="2">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-next3">Next →</button></div>`;
+    } else if (st.step === 4) {
+      body = `<h2>Money</h2>
+        <form class="form" id="w-money">
+          <p class="muted">Prices are set in US dollars. Customers can also pay in ZiG or Rand at your rate — you can change rates any time.</p>
+          <label>ZiG rate (1 USD = ? ZiG)<input class="input big" name="zig" type="number" step="any" value="${st.zig}"></label>
+          <label class="check"><input type="checkbox" name="zar" ${st.zar ? 'checked' : ''}> Also accept South African Rand</label>
+          <label class="check"><input type="checkbox" name="samples" ${st.samples ? 'checked' : ''}> Add example products for a ${esc(BUSINESS_TYPES[st.type].label)} (you can edit or delete them)</label>
+        </form>
+        <div class="btn-row"><button class="btn" data-go="3">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-next4">Next →</button></div>`;
+    } else if (st.step === 5) {
+      body = `<h2>Create your owner PIN</h2>
+        <form class="form" id="w-pin">
+          <p class="muted">You will use this PIN to open the till. Staff get their own PINs later.</p>
+          <label>PIN (4–6 numbers)<input class="input big pin-input" name="pin" type="password" inputmode="numeric" maxlength="6" required autofocus></label>
+          <label>Repeat PIN<input class="input big pin-input" name="pin2" type="password" inputmode="numeric" maxlength="6" required></label>
+          <p class="muted small">Starting your ${'14'}-day free trial needs internet once. After that the till works offline.</p>
+          <div id="w-err"></div>
+        </form>
+        <div class="btn-row"><button class="btn" data-go="4">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-finish">Start my free trial ✔</button></div>`;
+    }
+    app.innerHTML = `<div class="setup"><div class="setup-card">${st.step > 1 ? `<div class="steps">${[2, 3, 4, 5].map((n) => `<i class="${n <= st.step ? 'on' : ''}"></i>`).join('')}</div>` : ''}${body}</div></div>`;
+    $$('[data-go]', app).forEach((b) => b.onclick = () => { st.step = Number(b.dataset.go); draw(); });
+    $$('[data-type]', app).forEach((b) => b.onclick = () => { st.type = b.dataset.type; draw(); });
+    const link = $('#w-link', app);
+    if (link) link.onclick = linkFlow;
+    const off = $('#w-offline', app);
+    if (off) off.onclick = offlineLicenseFlow;
+    const n3 = $('#w-next3', app);
+    if (n3) n3.onclick = () => {
+      const f = $('#w-biz', app);
+      if (!f.reportValidity()) return;
+      Object.assign(st, { bizName: f.bizName.value.trim(), ownerName: f.ownerName.value.trim(), phone: f.phone.value.trim(), city: f.city.value.trim(), email: f.email.value.trim() });
+      st.step = 4; draw();
+    };
+    const n4 = $('#w-next4', app);
+    if (n4) n4.onclick = () => {
+      const f = $('#w-money', app);
+      Object.assign(st, { zig: Number(f.zig.value) || 26.8, zar: f.zar.checked, samples: f.samples.checked });
+      st.step = 5; draw();
+    };
+    const fin = $('#w-finish', app);
+    if (fin) fin.onclick = async () => {
+      const f = $('#w-pin', app);
+      const pin = f.pin.value.trim();
+      if (!/^\d{4,6}$/.test(pin)) return toast('PIN must be 4 to 6 numbers', 'err');
+      if (pin !== f.pin2.value.trim()) return toast('The two PINs do not match', 'err');
+      fin.disabled = true; fin.textContent = 'Setting up…';
+      try {
+        await lic.register({ businessName: st.bizName, ownerName: st.ownerName, phone: st.phone, city: st.city, email: st.email, businessType: st.type, deviceName: 'Main till' });
+      } catch (e) {
+        fin.disabled = false; fin.textContent = 'Start my free trial ✔';
+        $('#w-err', app).innerHTML = `<div class="warn-box">${navigator.onLine ? esc(e.message) : 'No internet. Connect to WiFi or mobile data once to start your trial, then you can work offline.'}</div>`;
+        return;
+      }
+      await finishLocalSetup(st, pin);
+    };
+  };
+  draw();
+}
+
+async function finishLocalSetup(st, pin) {
+  const currencies = DEFAULT_CURRENCIES.map((c) => ({ ...c }));
+  currencies[1].rate = st.zig;
+  currencies[2].on = st.zar;
+  await saveSettings({ bizName: st.bizName, bizType: st.type, phone: st.phone, city: st.city, currencies });
+  const salt = uid();
+  const owner = { id: uid('u'), name: st.ownerName || 'Owner', role: 'owner', salt, pinHash: await hashPin(pin, salt), active: true, createdAt: Date.now() };
+  await db.put('users', owner);
+  if (st.samples) {
+    const items = BUSINESS_TYPES[st.type].items;
+    await db.tx(['products'], (w) => {
+      for (const [name, category, price, cost, unit, stock] of items) {
+        w.put('products', { id: uid('p'), name, category, price: Math.round(price * 100), cost: Math.round(cost * 100), unit, trackStock: stock !== null, stock: stock ?? 0, lowStock: null, barcode: '', active: true, createdAt: Date.now() });
+      }
+    });
+  }
+  await loadAll();
+  S.user = owner;
+  toast(`Welcome, ${owner.name}! Your free trial has started.`);
+  route(true);
+}
+
+async function linkFlow() {
+  const m = modal(`<div class="modal-head"><h3>Link this device to your shop</h3></div>
+    <form class="modal-body form">
+      <p class="muted">On your main device go to <b>Settings → Subscription → Get link code</b>.</p>
+      <label>6-digit code<input class="input big" name="code" inputmode="numeric" maxlength="6" required autofocus></label>
+      <label>Name for this device<input class="input" name="dn" value="Till 2"></label>
+    </form>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Link</button></div>`);
+  const f = $('form', m.el);
+  const go = async (e) => {
+    e && e.preventDefault();
+    try {
+      await lic.link(f.code.value.trim(), f.dn.value.trim());
+      m.close();
+      if (lic.state.shop?.name) await saveSettings({ bizName: lic.state.shop.name });
+      route(true);
+    } catch (err) { toast(navigator.onLine ? err.message : 'You need internet to link', 'err'); }
+  };
+  f.onsubmit = go;
+  $('[data-ok]', m.el).onclick = go;
+}
+
+async function offlineLicenseFlow() {
+  const m = modal(`<div class="modal-head"><h3>Paste license</h3></div>
+    <div class="modal-body form">
+      <p>No internet at your shop? Send this Device ID to support on WhatsApp/SMS and pay. They will send you a license to paste here.</p>
+      <div class="big-code center">${esc(lic.state.deviceId)}</div>
+      ${lic.state.info?.support?.phone ? `<a class="btn wa block" target="_blank" href="${whatsappLink(lic.state.info.support.phone, `Hi, I need an offline license for Tengesa POS. Device ID: ${lic.state.deviceId}`)}">Send Device ID on WhatsApp</a>` : ''}
+      <label>License<textarea class="input" rows="4" name="lic" placeholder="Paste the license text here"></textarea></label>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Activate</button></div>`);
+  $('[data-ok]', m.el).onclick = async () => {
+    try {
+      await lic.applyOfflineLicense($('[name=lic]', m.el).value);
+      if (lic.state.shop?.name && S.settings.bizName === 'My Shop') await saveSettings({ bizName: lic.state.shop.name });
+      m.close();
+      toast('License activated');
+      route(true);
+    } catch (e) { toast(e.message, 'err'); }
+  };
+}
+
+function renderFirstOwner() {
+  app.innerHTML = `<div class="setup"><div class="setup-card"><div class="hero-logo">T</div><h2>${esc(S.settings.bizName)}</h2>
+    <p class="lead">This device is activated. Create the owner login for this device.</p>
+    <button class="btn primary big block" id="fo">Create owner PIN</button></div></div>`;
+  $('#fo', app).onclick = () => editUser(null, async (u) => { await loadAll(); S.user = S.users.find((x) => x.id === u.id); route(true); }, { forceOwner: true });
+}
+
+// ------------------------------------------------------------------ LOCK SCREEN (kill switch / unpaid)
+function renderLock() {
+  const L = lic.state;
+  const r = L.reason;
+  const canPay = ['trial_ended', 'expired', 'checkin_needed', 'bad_license'].includes(r);
+  const sup = L.info?.support || {};
+  const title = { trial_ended: 'Free trial ended', expired: 'Subscription expired', suspended: 'Account suspended', device_revoked: 'Device removed', clock: 'Check date & time', checkin_needed: 'Connect to the internet' }[r] || 'Till locked';
+  app.innerHTML = `<div class="setup lock"><div class="setup-card">
+    <div class="hero-logo lockicon">🔒</div>
+    <h2>${esc(title)}</h2>
+    <p class="lead">${esc(L.message || LOCK_TEXT[r] || 'This till is locked.')}</p>
+    <p class="muted small">Your sales, stock and customers are safe on this device and will be there when you continue.</p>
+    ${canPay ? `<button class="btn primary big block" id="l-pay">💳 Pay with EcoCash / OneMoney / Card</button>
+      <div class="btn-row center"><button class="btn" id="l-voucher">🎟 Voucher code</button><button class="btn" id="l-lic">Paste license</button></div>` : ''}
+    <div class="btn-row center"><button class="btn" id="l-retry">↻ Check again</button><button class="btn" id="l-backup">⬇ Download my data</button></div>
+    ${sup.phone ? `<a class="btn wa block" target="_blank" href="${whatsappLink(sup.phone, `Hi, my Tengesa POS is locked (${r}). Shop ID ${L.shopId}, device ${L.deviceId}.`)}">WhatsApp ${esc(sup.name || 'support')} · ${esc(sup.phone)}</a>` : ''}
+    <p class="muted small center">Shop ID ${esc(L.shopId || '—')} · Device ${esc(L.deviceId || '—')} · ${navigator.onLine ? '🟢 online' : '🔴 offline'}</p>
+  </div></div>`;
+  const pay = $('#l-pay', app);
+  if (pay) pay.onclick = () => payFlow(() => lic.checkin(usage));
+  const v = $('#l-voucher', app);
+  if (v) v.onclick = () => voucherFlow();
+  const pl = $('#l-lic', app);
+  if (pl) pl.onclick = offlineLicenseFlow;
+  $('#l-retry', app).onclick = async () => {
+    await lic.checkin(usage);
+    if (lic.state.status === 'locked') toast(navigator.onLine ? 'Still locked: ' + (LOCK_TEXT[lic.state.reason] || lic.state.reason) : 'No internet connection', 'err');
+  };
+  $('#l-backup', app).onclick = async () => { await loadAll(); doBackup(); };
+}
+
+// ------------------------------------------------------------------ LOGIN
+let pinFails = 0, pinBlockedUntil = 0;
+function renderLogin(selectedId) {
+  const users = S.users.filter((u) => u.active !== false);
+  const sel = users.find((u) => u.id === selectedId) || (users.length === 1 ? users[0] : null);
+  let pin = '';
+  app.innerHTML = `<div class="setup login"><div class="setup-card">
+    <div class="hero-logo">T</div><h2>${esc(S.settings.bizName)}</h2>
+    ${!sel ? `<p class="muted">Who is selling?</p><div class="user-grid">${users.map((u) => `<button class="user-tile" data-u="${u.id}"><span class="avatar big">${esc(u.name[0] || '?')}</span>${esc(u.name)}<small>${ROLES[u.role]}</small></button>`).join('')}</div>`
+    : `<div class="who"><span class="avatar big">${esc(sel.name[0])}</span><b>${esc(sel.name)}</b>${users.length > 1 ? '<button class="btn ghost small" id="l-switch">Change</button>' : ''}</div>
+       <div class="pin-dots" id="dots">${'<i></i>'.repeat(4)}</div>
+       <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button data-k="${k}">${k}</button>`).join('')}</div>
+       <button class="btn primary big block" id="l-ok">Open till</button>`}
+  </div></div>`;
+  $$('[data-u]', app).forEach((b) => b.onclick = () => renderLogin(b.dataset.u));
+  if (!sel) return;
+  const sw = $('#l-switch', app);
+  if (sw) sw.onclick = () => renderLogin('none');
+  const dots = () => { $('#dots', app).innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join(''); };
+  const tryPin = async () => {
+    if (Date.now() < pinBlockedUntil) return toast(`Too many wrong PINs. Wait ${Math.ceil((pinBlockedUntil - Date.now()) / 1000)}s`, 'err');
+    if ((await hashPin(pin, sel.salt)) === sel.pinHash) {
+      pinFails = 0;
+      S.user = sel;
+      route();
+    } else {
+      pinFails++;
+      if (pinFails >= 5) { pinBlockedUntil = Date.now() + 30000; pinFails = 0; }
+      pin = ''; dots();
+      $('#dots', app).classList.add('shake');
+      setTimeout(() => $('#dots', app)?.classList.remove('shake'), 400);
+      toast('Wrong PIN', 'err');
+    }
+  };
+  const press = (k) => {
+    if (k === 'C') pin = '';
+    else if (k === '⌫') pin = pin.slice(0, -1);
+    else if (pin.length < 6) pin += k;
+    dots();
+  };
+  $$('[data-k]', app).forEach((b) => b.onclick = () => press(b.dataset.k));
+  $('#l-ok', app).onclick = tryPin;
+  document.onkeydown = (e) => {
+    if (!app.querySelector('.pinpad') || document.querySelector('.modal-wrap')) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('⌫');
+    else if (e.key === 'Enter') tryPin();
+  };
+}
+
+// ------------------------------------------------------------------ APP SHELL
+function navItems() { return NAV.filter((n) => can(n.perm)); }
+
+function renderShell() {
+  document.onkeydown = sellKeyHandler;
+  const items = navItems();
+  const mobileMain = items.slice(0, 4);
+  app.innerHTML = `<div class="shell">
+    <header class="top">
+      <div class="brand"><span class="logo">T</span><span class="biz">${esc(S.settings.bizName)}</span></div>
+      <div class="top-right">
+        <span id="net" class="net"></span>
+        <button class="chip sub-chip" id="sub-chip"></button>
+        <button class="user-btn" id="user-btn"><span class="avatar">${esc(S.user.name[0])}</span><span class="hide-sm">${esc(S.user.name)}</span></button>
+      </div>
+    </header>
+    <div id="banners"></div>
+    <nav class="side">${items.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}</nav>
+    <main id="main"></main>
+    <nav class="bottom">${mobileMain.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}
+      ${items.length > 4 ? '<a href="#" id="more-btn"><span>☰</span>More</a>' : ''}</nav>
+  </div>`;
+  $('#user-btn', app).onclick = userMenu;
+  $('#sub-chip', app).onclick = () => { if (S.user.role === 'owner') { location.hash = '#settings'; renderSettings($('#main'), 'subscription'); } };
+  const more = $('#more-btn', app);
+  if (more) more.onclick = (e) => {
+    e.preventDefault();
+    const m = modal(`<div class="modal-head"><h3>Menu</h3></div><div class="modal-body more-grid">${items.slice(4).map((n) => `<a href="#${n.id}" class="more-item" data-close><span>${n.icon}</span>${n.label}</a>`).join('')}</div>`);
+    $$('a', m.el).forEach((a) => a.addEventListener('click', () => m.close()));
+  };
+  const want = location.hash.slice(1);
+  navigate(items.some((n) => n.id === want) ? want : 'sell');
+  updateTopbar();
+}
+
+function navigate(id) {
+  const item = navItems().find((n) => n.id === id) || navItems()[0];
+  S.view = item.id;
+  $$('[data-nav]', app).forEach((a) => a.classList.toggle('on', a.dataset.nav === item.id));
+  const main = $('#main', app);
+  main.className = 'view-' + item.id;
+  main.scrollTop = 0;
+  item.render(main);
+}
+window.addEventListener('hashchange', () => { if (routeKey.startsWith('app')) navigate(location.hash.slice(1)); });
+document.addEventListener('tengesa:shell', () => { if (routeKey.startsWith('app')) { const b = $('.biz', app); if (b) b.textContent = S.settings.bizName; } });
+
+async function updateTopbar() {
+  const L = lic.state;
+  const net = $('#net', app);
+  if (!net) return;
+  const online = navigator.onLine && L.online !== false;
+  net.className = 'net ' + (online ? 'on' : 'off');
+  net.title = online ? 'Online' : 'Offline – still working';
+  net.textContent = online ? '' : 'Offline';
+  const c = L.claims;
+  const daysLeft = c ? Math.ceil((c.pu - Date.now()) / DAY) : null;
+  const chip = $('#sub-chip', app);
+  chip.textContent = daysLeft == null ? '' : c.trial ? `Trial: ${Math.max(0, daysLeft)}d left` : daysLeft <= 7 ? `${Math.max(0, daysLeft)}d left` : '✓ Active';
+  chip.className = 'chip sub-chip ' + (daysLeft != null && daysLeft <= 3 ? 'warn' : '');
+  // banners
+  const b = [];
+  if (daysLeft != null && daysLeft <= 3) {
+    b.push(`<div class="banner warn">${daysLeft > 0 ? `Your ${c.trial ? 'free trial' : 'subscription'} ends in ${daysLeft} day(s)` : `Your ${c.trial ? 'trial' : 'subscription'} has ended. The till will lock on ${fmtDate(c.exp)}`}. ${S.user.role === 'owner' ? '<button class="btn small primary" id="bn-pay">Pay now</button>' : 'Tell the owner.'}</div>`);
+  }
+  if (c && c.exp - Date.now() < 2 * DAY && c.pu > Date.now() + 2 * DAY && !online) {
+    b.push('<div class="banner">Connect to the internet soon so the till can confirm your subscription.</div>');
+  }
+  if (L.info?.broadcast) b.push(`<div class="banner info">📢 ${esc(L.info.broadcast)}</div>`);
+  if (S.user.role === 'owner') {
+    const last = await db.kvGet('lastBackup');
+    const firstSale = await db.kvGet('seq');
+    if (firstSale > 20 && (!last || Date.now() - last > 7 * DAY)) b.push('<div class="banner">💾 You have not backed up your data this week. <button class="btn small" id="bn-backup">Back up now</button></div>');
+  }
+  const bn = $('#banners', app);
+  bn.innerHTML = b.join('');
+  const p = $('#bn-pay', bn);
+  if (p) p.onclick = () => payFlow();
+  const bk = $('#bn-backup', bn);
+  if (bk) bk.onclick = async () => { await doBackup(); updateTopbar(); };
+}
+
+function userMenu() {
+  const m = modal(`<div class="modal-head"><h3>${esc(S.user.name)} <span class="muted small">${ROLES[S.user.role]}</span></h3></div>
+    <div class="modal-body list">
+      <button class="list-row pick" data-a="lock">🔒 Lock till / switch user</button>
+      <button class="list-row pick" data-a="pin">🔑 Change my PIN</button>
+      ${S.user.role === 'owner' ? '<button class="list-row pick" data-a="sub">💳 Subscription</button>' : ''}
+      <button class="list-row pick" data-a="install" ${window.__installPrompt ? '' : 'hidden'}>📲 Install app on this device</button>
+      <button class="list-row pick" data-a="help">❓ Help & shortcuts</button>
+    </div>`);
+  $$('[data-a]', m.el).forEach((b) => b.onclick = async () => {
+    m.close();
+    const a = b.dataset.a;
+    if (a === 'lock') lockTill();
+    if (a === 'pin') editUser(S.user, () => {});
+    if (a === 'sub') { location.hash = '#settings'; renderSettings($('#main'), 'subscription'); }
+    if (a === 'install' && window.__installPrompt) { window.__installPrompt.prompt(); window.__installPrompt = null; }
+    if (a === 'help') help();
+  });
+}
+
+function help() {
+  modal(`<div class="modal-head"><h3>Quick help</h3><button class="btn ghost" data-close>✕</button></div>
+    <div class="modal-body help">
+      <h4>Selling</h4><ul><li>Tap products or scan barcodes — a USB/Bluetooth scanner works anywhere on the Sell screen.</li>
+      <li>Press <kbd>F2</kbd> to take payment. Tap a cart line to change quantity, price or discount.</li>
+      <li>A customer can pay part in USD cash, part in ZiG and part EcoCash — add each payment in the payment screen.</li>
+      <li>No coins for change? Tick “Keep change as store credit” and it is saved on the customer’s account.</li></ul>
+      <h4>Credit book</h4><ul><li>Choose “On account” to sell on credit. Record payments under Customers. Send reminders on WhatsApp.</li></ul>
+      <h4>End of day</h4><ul><li>Use Cash-up to count the drawer in each currency and see if you are over or short.</li></ul>
+      <h4>Offline</h4><ul><li>Everything works without internet. Connect at least once every few days so your subscription stays confirmed.</li>
+      <li>Download a backup every week (Settings → Backup & Data).</li></ul>
+    </div>`, { wide: true });
+}
+
+export function lockTill() {
+  S.user = null;
+  route();
+}
+
+// auto-lock after inactivity
+let lastActivity = Date.now();
+['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true }));
+setInterval(() => {
+  const min = Number(S.settings.autoLockMin) || 0;
+  if (min && S.user && Date.now() - lastActivity > min * 60000 && !document.querySelector('.modal-wrap')) lockTill();
+}, 15000);
+
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__installPrompt = e; });
+
+// ------------------------------------------------------------------ BOOT
+(async function boot() {
+  try {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    await loadAll();
+    await lic.evaluate();
+    route(true);
+    lic.start(usage).then(() => route());
+  } catch (e) {
+    console.error(e);
+    app.innerHTML = `<div class="setup"><div class="setup-card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><p class="muted small">This app needs a modern browser (Chrome, Edge, Firefox or Safari) and must be opened over https.</p><button class="btn primary" onclick="location.reload()">Reload</button></div></div>`;
+  }
+})();
+
+export { money, curs };

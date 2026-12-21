@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tengesa Admin</title>
+<style>
+  :root { --g:#13804f; --gd:#0c5f3a; --gl:#e5f4ec; --bg:#f3f5f4; --ink:#17201b; --mu:#5d6b63; --line:#dfe5e1; --red:#c62828; --redl:#fdecea; --amb:#8a5300; --ambl:#fff4dc; }
+  * { box-sizing: border-box; } body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  button, input, select, textarea { font: inherit; }
+  .btn { min-height:38px; padding:.4rem .9rem; border-radius:9px; border:1px solid var(--line); background:#fff; cursor:pointer; font-weight:600; }
+  .btn:hover { background:#f0f3f1; } .btn.p { background:var(--g); color:#fff; border-color:var(--g); } .btn.d { background:var(--red); color:#fff; border-color:var(--red); }
+  .btn.s { min-height:30px; padding:.2rem .6rem; font-size:.85rem; } .btn:disabled { opacity:.5; }
+  .in { width:100%; min-height:38px; padding:.4rem .6rem; border:1px solid #cfd8d2; border-radius:9px; background:#fff; }
+  header { background:var(--g); color:#fff; padding:.8rem 1.2rem; display:flex; align-items:center; gap:1rem; }
+  header b { font-size:1.1rem; } header nav { display:flex; gap:.3rem; margin-left:1rem; flex-wrap:wrap; }
+  header nav button { background:transparent; border:0; color:#d7efe2; padding:.4rem .8rem; border-radius:8px; cursor:pointer; font-weight:600; }
+  header nav button.on { background:rgba(255,255,255,.18); color:#fff; }
+  main { padding:1.2rem; max-width:1300px; margin:0 auto; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:.7rem; margin-bottom:1rem; }
+  .card { background:#fff; border-radius:12px; padding:1rem; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+  .card .v { font-size:1.5rem; font-weight:800; } .mu { color:var(--mu); } .sm { font-size:.85rem; }
+  table { width:100%; border-collapse:collapse; background:#fff; border-radius:12px; overflow:hidden; }
+  th { text-align:left; font-size:.75rem; text-transform:uppercase; color:var(--mu); padding:.6rem; background:#fafbfa; border-bottom:1px solid var(--line); }
+  td { padding:.6rem; border-bottom:1px solid var(--line); font-size:.92rem; vertical-align:top; }
+  tr.c { cursor:pointer; } tr.c:hover td { background:#f6faf8; }
+  .tag { display:inline-block; padding:.05rem .5rem; border-radius:6px; font-size:.78rem; font-weight:700; background:#eef1ef; }
+  .t-active { background:var(--gl); color:var(--gd); } .t-trial { background:#e8f0fe; color:#1b4aa8; } .t-grace { background:var(--ambl); color:var(--amb); }
+  .t-expired { background:#eee; color:#555; } .t-suspended { background:var(--redl); color:var(--red); }
+  .bar { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-bottom:.8rem; } .bar .in { width:auto; }
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:min(560px,100%); background:#fff; box-shadow:-10px 0 40px rgba(0,0,0,.2); overflow-y:auto; padding:1.2rem; z-index:10; }
+  .drawer h2 { margin:.2rem 0 .3rem; } .sec { border-top:1px solid var(--line); padding-top:.8rem; margin-top:.8rem; }
+  .sec h3 { margin:0 0 .5rem; font-size:1rem; } .row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:end; margin:.4rem 0; }
+  .row label { display:flex; flex-direction:column; font-size:.8rem; font-weight:600; gap:.2rem; flex:1; min-width:110px; }
+  .kill { background:var(--redl); border:1px solid #f3c7c3; border-radius:12px; padding:.8rem; }
+  .ok { background:var(--gl); border-radius:12px; padding:.8rem; }
+  .login { max-width:360px; margin:15vh auto; } code, .mono { font-family:ui-monospace,monospace; word-break:break-all; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#17201b; color:#fff; padding:.7rem 1.1rem; border-radius:10px; display:none; z-index:20; }
+  textarea.in { min-height:80px; }
+  .online { display:inline-block; width:8px; height:8px; border-radius:50%; background:#2ecc71; margin-right:4px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toast"></div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fd = (t) => t ? new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const fdt = (t) => t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+const usd = (n) => '$' + Number(n || 0).toFixed(2);
+let token = sessionStorage.getItem('adm');
+let tab = 'shops', shops = [], settings = null, filter = 'all', q = '';
+function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 2500); }
+async function api(path, body) {
+  const r = await fetch('/api/admin/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== 'login') { token = null; sessionStorage.removeItem('adm'); render(); throw new Error('Login required'); }
+  if (!r.ok) throw new Error(d.error || 'Error');
+  return d;
+}
+function render() {
+  if (!token) return renderLogin();
+  $('#root').innerHTML = `<header><b>Tengesa Admin</b><nav>${[['shops', 'Shops'], ['payments', 'Payments'], ['vouchers', 'Vouchers'], ['settings', 'Settings']].map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</nav>
+    <span style="flex:1"></span><button class="btn s" id="logout">Log out</button></header><main id="main"></main>`;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); });
+  $('#logout').onclick = () => { token = null; sessionStorage.removeItem('adm'); render(); };
+  ({ shops: renderShops, payments: renderPayments, vouchers: renderVouchers, settings: renderSettings })[tab]();
+}
+function renderLogin() {
+  $('#root').innerHTML = `<div class="card login"><h2>Tengesa Admin</h2><form id="lf"><input class="in" type="password" name="pw" placeholder="Admin password" autofocus><br><br><button class="btn p" style="width:100%">Log in</button></form><p class="mu sm" id="le"></p></div>`;
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { const r = await api('login', { password: e.target.pw.value }); token = r.token; sessionStorage.setItem('adm', token); render(); }
+    catch (err) { $('#le').textContent = err.message; }
+  };
+}
+async function renderShops() {
+  const [ov, list] = await Promise.all([api('overview'), api('shops')]);
+  shops = list;
+  $('#main').innerHTML = `
+    ${ov.payments.simulated ? '<div class="card" style="background:#fff4dc;margin-bottom:1rem"><b>Demo payments mode.</b> Add your Paynow keys to <code>server/.env</code> to take real EcoCash/OneMoney/card payments.</div>' : ''}
+    <div class="cards">
+      <div class="card"><div class="mu sm">Shops</div><div class="v">${ov.shops}</div><div class="mu sm"><span class="online"></span>${ov.onlineNow} online now</div></div>
+      <div class="card"><div class="mu sm">Paying</div><div class="v">${ov.active}</div><div class="mu sm">${ov.grace} in grace</div></div>
+      <div class="card"><div class="mu sm">On trial</div><div class="v">${ov.trial}</div></div>
+      <div class="card"><div class="mu sm">Expired / suspended</div><div class="v">${ov.expired} / ${ov.suspended}</div></div>
+      <div class="card"><div class="mu sm">Monthly recurring</div><div class="v">${usd(ov.mrr)}</div></div>
+      <div class="card"><div class="mu sm">Revenue this month</div><div class="v">${usd(ov.revenueMonth)}</div><div class="mu sm">All time ${usd(ov.revenueAll)}</div></div>
+    </div>
+    <div class="bar"><input class="in" id="q" placeholder="Search name, phone, ID, city" value="${esc(q)}" style="flex:1;min-width:200px">
+      <select class="in" id="f">${['all', 'active', 'trial', 'grace', 'expired', 'suspended'].map((s) => `<option ${s === filter ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Shop</th><th>Status</th><th>Paid until</th><th>Plan</th><th>Devices</th><th>Last seen</th><th>Usage</th><th>Paid</th></tr></thead><tbody id="rows"></tbody></table></div>`;
+  $('#q').oninput = (e) => { q = e.target.value; rows(); };
+  $('#f').onchange = (e) => { filter = e.target.value; rows(); };
+  rows();
+}
+function rows() {
+  const s = q.toLowerCase();
+  const list = shops.filter((x) => (filter === 'all' || x.state === filter) && (!s || [x.name, x.phone, x.id, x.city, x.owner].some((v) => String(v || '').toLowerCase().includes(s))));
+  $('#rows').innerHTML = list.map((x) => `<tr class="c" data-id="${x.id}">
+    <td><b>${esc(x.name)}</b><div class="mu sm">${[x.owner, x.phone, x.city].filter(Boolean).map(esc).join(' · ')}</div><div class="mu sm mono">${x.id}</div></td>
+    <td><span class="tag t-${x.state}">${x.state}</span></td><td>${fd(x.paidUntil)}</td><td>${esc(x.planName)}</td>
+    <td>${x.devicesActive}/${x.deviceLimitEff}</td><td>${Date.now() - (x.lastCheckin || 0) < 300000 ? '<span class="online"></span>' : ''}${ago(x.lastCheckin)}</td>
+    <td class="sm">${x.usage && x.usage.at ? `${x.usage.products} items · ${x.usage.salesToday} sales today · ${x.usage.sales30}/30d` : '—'}</td><td>${usd(x.totalPaid)}</td></tr>`).join('') || '<tr><td colspan="8" class="mu">No shops</td></tr>';
+  document.querySelectorAll('tr[data-id]').forEach((r) => r.onclick = () => openShop(r.dataset.id));
+}
+async function act(shopId, action, extra = {}) {
+  const r = await api('shop', { shopId, action, ...extra });
+  toast('Done');
+  if (r.shop) { const i = shops.findIndex((s) => s.id === shopId); if (i >= 0) shops[i] = r.shop; }
+  return r;
+}
+async function openShop(id) {
+  if (!settings) settings = await api('settings');
+  const x = shops.find((s) => s.id === id);
+  const old = $('.drawer'); if (old) old.remove();
+  const d = document.createElement('div'); d.className = 'drawer'; document.body.appendChild(d);
+  const plans = Object.entries(settings.plans);
+  d.innerHTML = `<button class="btn s" id="cl" style="float:right">✕ Close</button>
+    <h2>${esc(x.name)}</h2><div><span class="tag t-${x.state}">${x.state}</span> <span class="mu sm mono">${x.id}</span></div>
+    <p class="sm">${[esc(x.owner), `<a href="https://wa.me/${String(x.phone).replace(/\D/g, '').replace(/^0/, '263')}" target="_blank">${esc(x.phone)}</a>`, esc(x.email), esc(x.city), esc(x.type)].filter(Boolean).join(' · ')}<br>
+    Joined ${fd(x.createdAt)} · Paid until <b>${fd(x.paidUntil)}</b>${x.isTrial ? ' (trial)' : ''} · Last check-in ${ago(x.lastCheckin)}</p>
+    <div class="${x.status === 'suspended' ? 'ok' : 'kill'}">
+      ${x.status === 'suspended' ? `<b>Suspended.</b> ${esc(x.lockMessage || '')}<div class="row"><button class="btn p" id="uns">Re-activate shop</button></div>`
+      : `<b>🔴 Kill switch</b><div class="mu sm">Locks every device of this shop. Online devices lock within about 1 minute; offline devices lock when they next connect or when their offline allowance (${settings.offlineDays} days) runs out. Their data stays on their device.</div>
+      <div class="row"><label>Message shown on their screen<input class="in" id="msg" placeholder="e.g. Please pay your subscription to continue. WhatsApp 077..."></label></div>
+      <div class="row"><button class="btn d" id="sus">Suspend now</button><button class="btn" id="exp">Expire subscription now</button></div>`}
+    </div>
+    <div class="sec"><h3>Record payment / extend</h3>
+      <div class="row"><label>Months<select class="in" id="em">${[1, 2, 3, 6, 12].map((n) => `<option>${n}</option>`).join('')}</select></label>
+      <label>Plan<select class="in" id="ep">${plans.map(([k, p]) => `<option value="${k}" ${k === x.plan ? 'selected' : ''}>${esc(p.name)} $${p.price}</option>`).join('')}</select></label>
+      <label>Amount received $<input class="in" id="ea" type="number" step="0.01"></label></div>
+      <div class="row"><label>Method<select class="in" id="emt"><option>ecocash</option><option>cash</option><option>bank</option><option>innbucks</option><option>onemoney</option><option>free</option></select></label>
+      <label>Reference<input class="in" id="er" placeholder="EcoCash ref"></label><button class="btn p" id="ext">Extend</button></div>
+      <div class="row"><label>Or set paid-until date<input class="in" type="date" id="pd"></label><button class="btn" id="setpd">Set date</button></div>
+    </div>
+    <div class="sec"><h3>Plan & devices</h3>
+      <div class="row"><label>Plan<select class="in" id="pp">${plans.map(([k, p]) => `<option value="${k}" ${k === x.plan ? 'selected' : ''}>${esc(p.name)} (${p.devices} devices)</option>`).join('')}</select></label>
+      <label>Custom device limit<input class="in" id="dl" type="number" min="1" value="${x.deviceLimit || ''}" placeholder="plan default"></label><button class="btn" id="setplan">Save</button></div>
+      <table>${Object.entries(x.devices).map(([did, v]) => `<tr><td><b>${esc(v.name)}</b><div class="mu sm mono">${did}</div><div class="mu sm">seen ${ago(v.lastSeen)} · v${esc(v.appVersion || '?')}</div></td>
+        <td>${v.revoked ? '<span class="tag t-suspended">removed</span>' : '<span class="tag t-active">active</span>'}</td>
+        <td style="text-align:right">${v.revoked ? `<button class="btn s" data-restore="${did}">Restore</button> <button class="btn s" data-deld="${did}">Delete</button>` : `<button class="btn s d" data-revoke="${did}">Log out device</button>`}
+        <button class="btn s" data-offl="${did}">Offline license</button></td></tr>`).join('') || '<tr><td class="mu">No devices</td></tr>'}</table>
+      <div class="row"><label>Offline license for a new Device ID (shop with no internet)<input class="in" id="newdid" placeholder="D…"></label><button class="btn" id="offnew">Generate</button></div>
+      <div id="offout"></div>
+    </div>
+    <div class="sec"><h3>Details & notes</h3>
+      <div class="row"><label>Name<input class="in" id="nn" value="${esc(x.name)}"></label><label>Phone<input class="in" id="np" value="${esc(x.phone)}"></label></div>
+      <textarea class="in" id="nt" placeholder="Private notes">${esc(x.notes || '')}</textarea>
+      <div class="row"><button class="btn" id="savenotes">Save</button><span style="flex:1"></span><button class="btn d s" id="del">Delete shop</button></div>
+    </div>`;
+  const reopen = () => { rows(); openShop(id); };
+  const on = (sel, fn) => { const e = $(sel, d); if (e) e.onclick = async () => { try { await fn(); } catch (err) { toast(err.message); } }; };
+  on('#cl', () => d.remove());
+  on('#sus', async () => { if (confirm(`Suspend ${x.name}? All their devices will lock.`)) { await act(id, 'suspend', { message: $('#msg', d).value }); reopen(); } });
+  on('#exp', async () => { if (confirm(`Expire ${x.name}'s subscription now? They will need to pay to unlock.`)) { await act(id, 'expireNow'); reopen(); } });
+  on('#uns', async () => { await act(id, 'unsuspend'); reopen(); });
+  on('#ext', async () => { await act(id, 'extend', { months: $('#em', d).value, plan: $('#ep', d).value, amount: $('#ea', d).value, method: $('#emt', d).value, ref: $('#er', d).value }); reopen(); });
+  on('#setpd', async () => { if (!$('#pd', d).value) return; await act(id, 'setPaidUntil', { date: $('#pd', d).value + 'T23:59:59' }); reopen(); });
+  on('#setplan', async () => { await act(id, 'plan', { plan: $('#pp', d).value, deviceLimit: $('#dl', d).value }); reopen(); });
+  on('#savenotes', async () => { await act(id, 'notes', { notes: $('#nt', d).value, name: $('#nn', d).value, phone: $('#np', d).value }); reopen(); });
+  on('#del', async () => { if (prompt(`Type DELETE to remove ${x.name} permanently`) === 'DELETE') { await act(id, 'delete'); shops = shops.filter((s) => s.id !== id); d.remove(); rows(); } });
+  const showLic = (lic) => { $('#offout', d).innerHTML = `<p class="sm">Send this to the shop (WhatsApp/SMS). They paste it under “Paste license”. Valid until paid-until + grace.</p><textarea class="in mono" readonly>${esc(lic)}</textarea><button class="btn s" id="cp">Copy</button>`; $('#cp', d).onclick = () => { navigator.clipboard.writeText(lic); toast('Copied'); }; };
+  on('#offnew', async () => { const did = $('#newdid', d).value.trim().toUpperCase(); if (!did) return; const r = await act(id, 'offlineLicense', { deviceId: did }); showLic(r.license); });
+  d.querySelectorAll('[data-revoke]').forEach((b) => b.onclick = async () => { if (confirm('Log out and remove this device?')) { await act(id, 'revokeDevice', { deviceId: b.dataset.revoke }); reopen(); } });
+  d.querySelectorAll('[data-restore]').forEach((b) => b.onclick = async () => { await act(id, 'restoreDevice', { deviceId: b.dataset.restore }); reopen(); });
+  d.querySelectorAll('[data-deld]').forEach((b) => b.onclick = async () => { await act(id, 'deleteDevice', { deviceId: b.dataset.deld }); reopen(); });
+  d.querySelectorAll('[data-offl]').forEach((b) => b.onclick = async () => { const r = await act(id, 'offlineLicense', { deviceId: b.dataset.offl }); showLic(r.license); });
+}
+async function renderPayments() {
+  const list = await api('payments');
+  $('#main').innerHTML = `<div style="overflow-x:auto"><table><thead><tr><th>Date</th><th>Shop</th><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th></tr></thead><tbody>
+    ${list.map((p) => `<tr><td>${fdt(p.createdAt)}</td><td>${esc(p.shopName)}</td><td>${esc(p.plan)} × ${p.months}m</td><td><b>${usd(p.amount)}</b></td>
+    <td>${esc(p.method)} <span class="mu sm">${esc(p.source)}</span>${p.phone ? `<div class="mu sm">${esc(p.phone)}</div>` : ''}</td>
+    <td><span class="tag ${p.status === 'paid' ? 't-active' : p.status === 'failed' ? 't-suspended' : 't-grace'}">${p.status}</span>${p.error ? `<div class="mu sm">${esc(p.error)}</div>` : ''}</td>
+    <td class="mono sm">${esc(p.paynowRef || p.ref || p.id)}</td></tr>`).join('') || '<tr><td colspan="7" class="mu">No payments yet</td></tr>'}</tbody></table></div>`;
+}
+async function renderVouchers() {
+  if (!settings) settings = await api('settings');
+  const list = await api('vouchers');
+  $('#main').innerHTML = `<div class="card" style="margin-bottom:1rem"><h3 style="margin-top:0">Create voucher codes</h3>
+    <p class="mu sm">Sell these for cash or EcoCash-to-your-number, through agents or resellers. The shop enters the code in the app to activate.</p>
+    <div class="row"><label>Plan<select class="in" id="vp">${Object.entries(settings.plans).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('')}</select></label>
+    <label>Months<select class="in" id="vm">${[1, 3, 6, 12].map((n) => `<option>${n}</option>`).join('')}</select></label>
+    <label>How many<input class="in" id="vc" type="number" value="5" min="1" max="200"></label>
+    <label>Note<input class="in" id="vn" placeholder="e.g. Agent Tafadzwa, Mutare"></label><button class="btn p" id="vgo">Create</button></div><div id="vout"></div></div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Plan</th><th>Value</th><th>Note</th><th>Created</th><th>Used by</th><th></th></tr></thead><tbody>
+    ${list.map((v) => `<tr><td class="mono"><b>${v.code}</b></td><td>${esc(v.plan)} × ${v.months}m</td><td>${usd(v.price)}</td><td>${esc(v.note)}</td><td>${fd(v.createdAt)}</td>
+    <td>${v.redeemedBy ? `${esc(v.shopName || v.redeemedBy)}<div class="mu sm">${fd(v.redeemedAt)}</div>` : '<span class="tag t-active">unused</span>'}</td>
+    <td>${v.redeemedBy ? '' : `<button class="btn s" data-vdel="${v.code}">Delete</button>`}</td></tr>`).join('') || '<tr><td colspan="7" class="mu">No vouchers</td></tr>'}</tbody></table></div>`;
+  $('#vgo').onclick = async () => {
+    const r = await api('vouchers', { plan: $('#vp').value, months: $('#vm').value, count: $('#vc').value, note: $('#vn').value });
+    renderVouchers().then(() => { $('#vout').innerHTML = `<textarea class="in mono" readonly>${r.codes.join('\n')}</textarea>`; });
+  };
+  document.querySelectorAll('[data-vdel]').forEach((b) => b.onclick = async () => { await api('voucher-delete', { code: b.dataset.vdel }); renderVouchers(); });
+}
+async function renderSettings() {
+  settings = await api('settings');
+  const s = settings;
+  $('#main').innerHTML = `<div class="card" style="max-width:720px"><form id="sf">
+    <h3 style="margin-top:0">Plans & prices (USD / month)</h3>
+    ${Object.entries(s.plans).map(([k, p]) => `<div class="row"><label>Name<input class="in" name="${k}.name" value="${esc(p.name)}"></label><label>Price $<input class="in" name="${k}.price" type="number" step="0.01" value="${p.price}"></label>
+      <label>Devices<input class="in" name="${k}.devices" type="number" min="1" value="${p.devices}"></label><label style="flex:2">Description<input class="in" name="${k}.desc" value="${esc(p.desc)}"></label></div>`).join('')}
+    <div class="row"><label>Yearly: months charged for 12<input class="in" name="yearlyMonthsCharged" type="number" value="${s.yearlyMonthsCharged}"></label></div>
+    <h3>Rules</h3>
+    <div class="row"><label>Free trial days<input class="in" name="trialDays" type="number" value="${s.trialDays}"></label>
+    <label>Grace days after expiry<input class="in" name="graceDays" type="number" value="${s.graceDays}"></label>
+    <label>Offline allowance (days)<input class="in" name="offlineDays" type="number" min="1" value="${s.offlineDays}"></label></div>
+    <p class="mu sm">Offline allowance = how long a device can work without reaching your server before it locks. Shorter = your kill switch reaches offline devices faster. Longer = friendlier for shops with poor network.</p>
+    <h3>Support contact (shown in the app)</h3>
+    <div class="row"><label>Name<input class="in" name="supportName" value="${esc(s.supportName)}"></label><label>Phone / WhatsApp<input class="in" name="supportPhone" value="${esc(s.supportPhone)}" placeholder="0771234567"></label></div>
+    <h3>Announcement to all shops</h3>
+    <input class="in" name="broadcast" value="${esc(s.broadcast)}" placeholder="e.g. New: stock take feature! Prices change on 1 March.">
+    <br><br><button class="btn p">Save settings</button></form></div>`;
+  $('#sf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const body = { plans: {} };
+    for (const [k, v] of f) {
+      if (k.includes('.')) { const [p, field] = k.split('.'); (body.plans[p] = body.plans[p] || {})[field] = v; } else body[k] = v;
+    }
+    await api('settings', body);
+    toast('Saved');
+  };
+}
+render();
+</script>
+</body>
+</html>

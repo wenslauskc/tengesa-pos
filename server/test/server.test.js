@@ -1,0 +1,131 @@
+// Run: cd server && npm test
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { createPaynow } from '../lib/paynow.js';
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const PORT = 18000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'tengesa-test-'));
+let proc, adminToken;
+
+const post = async (p, body, token) => {
+  const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+const claims = (tok) => JSON.parse(Buffer.from(tok.split('.')[0], 'base64url').toString());
+
+before(async () => {
+  proc = spawn(process.execPath, [path.join(dir, '..', 'server.js')], { env: { ...process.env, PORT, DATA_DIR: DATA, ADMIN_PASSWORD: 'pw', PAYNOW_INTEGRATION_ID: '', PAYNOW_INTEGRATION_KEY: '' }, stdio: 'pipe' });
+  for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/info'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  adminToken = (await post('/api/admin/login', { password: 'pw' })).body.token;
+});
+after(() => { proc.kill(); fs.rmSync(DATA, { recursive: true, force: true }); });
+
+test('license tokens verify with the published public key', async () => {
+  const r = await post('/api/register', { businessName: 'Test Shop', phone: '0771234567', deviceId: 'DTEST1' });
+  assert.equal(r.status, 200);
+  const src = await (await fetch(BASE + '/js/pubkey.js')).text();
+  const jwk = JSON.parse(src.match(/=\s*(\{.*\});/)[1]);
+  const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  const [body, sig] = r.body.token.split('.');
+  assert.ok(crypto.verify('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+  const c = claims(r.body.token);
+  assert.equal(c.did, 'DTEST1');
+  assert.ok(c.trial);
+  assert.ok(c.exp <= Date.now() + 7 * 86400000 + 5000, 'online token limited to offline allowance');
+});
+
+test('kill switch: suspended shop is locked at check-in, then restored', async () => {
+  const reg = await post('/api/register', { businessName: 'Kill Me', phone: '0771234567', deviceId: 'DKILL' });
+  const shopId = reg.body.shopId;
+  await post('/api/admin/shop', { shopId, action: 'suspend', message: 'Pay up' }, adminToken);
+  let c = await post('/api/checkin', { shopId, deviceId: 'DKILL' });
+  assert.equal(c.body.ok, false);
+  assert.equal(c.body.reason, 'suspended');
+  assert.equal(c.body.message, 'Pay up');
+  assert.equal(c.body.token, undefined);
+  await post('/api/admin/shop', { shopId, action: 'unsuspend' }, adminToken);
+  c = await post('/api/checkin', { shopId, deviceId: 'DKILL' });
+  assert.equal(c.body.ok, true);
+});
+
+test('expired subscription locks; simulated payment unlocks', async () => {
+  const reg = await post('/api/register', { businessName: 'Late Payer', phone: '0771234567', deviceId: 'DLATE' });
+  const shopId = reg.body.shopId;
+  await post('/api/admin/shop', { shopId, action: 'expireNow' }, adminToken);
+  const c = await post('/api/checkin', { shopId, deviceId: 'DLATE' });
+  assert.equal(c.body.reason, 'trial_ended');
+  const bad = await post('/api/pay', { shopId, deviceId: 'DLATE', plan: 'starter', months: 1, method: 'ecocash', phone: '123' });
+  assert.equal(bad.status, 400);
+  const pay = await post('/api/pay', { shopId, deviceId: 'DLATE', plan: 'starter', months: 12, method: 'ecocash', phone: '0771111111' });
+  assert.equal(pay.status, 200);
+  await new Promise((r) => setTimeout(r, 6200));
+  const st = await post('/api/pay/status', { shopId, deviceId: 'DLATE', paymentId: pay.body.paymentId });
+  assert.equal(st.body.status, 'paid');
+  assert.ok(st.body.token);
+  assert.equal(st.body.shop.isTrial, false);
+  assert.ok(st.body.shop.paidUntil > Date.now() + 360 * 86400000);
+  const pays = await (await fetch(BASE + '/api/admin/payments', { headers: { Authorization: 'Bearer ' + adminToken } })).json();
+  assert.equal(pays.find((p) => p.shopId === shopId).amount, 80, 'yearly = 10 months price');
+});
+
+test('vouchers work once only', async () => {
+  const reg = await post('/api/register', { businessName: 'Voucher', phone: '0771234567', deviceId: 'DVOU' });
+  const v = await post('/api/admin/vouchers', { plan: 'business', months: 3, count: 1 }, adminToken);
+  const code = v.body.codes[0];
+  const r1 = await post('/api/redeem', { shopId: reg.body.shopId, deviceId: 'DVOU', code: code.toLowerCase() });
+  assert.equal(r1.body.ok, true);
+  assert.equal(r1.body.shop.plan, 'business');
+  const r2 = await post('/api/redeem', { shopId: reg.body.shopId, deviceId: 'DVOU', code });
+  assert.equal(r2.status, 400);
+});
+
+test('device limit and device revoke', async () => {
+  const reg = await post('/api/register', { businessName: 'Two Tills', phone: '0771234567', deviceId: 'DMAIN' });
+  const shopId = reg.body.shopId;
+  const lc = await post('/api/link-code', { shopId, deviceId: 'DMAIN' });
+  const denied = await post('/api/link-device', { code: lc.body.code, deviceId: 'DSECOND' });
+  assert.equal(denied.status, 400, 'starter plan allows 1 device');
+  await post('/api/admin/shop', { shopId, action: 'plan', plan: 'business' }, adminToken);
+  const lc2 = await post('/api/link-code', { shopId, deviceId: 'DMAIN' });
+  const ok = await post('/api/link-device', { code: lc2.body.code, deviceId: 'DSECOND' });
+  assert.equal(ok.body.ok, true);
+  await post('/api/admin/shop', { shopId, action: 'revokeDevice', deviceId: 'DSECOND' }, adminToken);
+  const c = await post('/api/checkin', { shopId, deviceId: 'DSECOND' });
+  assert.equal(c.body.reason, 'device_revoked');
+  const main = await post('/api/checkin', { shopId, deviceId: 'DMAIN' });
+  assert.equal(main.body.ok, true, 'other devices keep working');
+});
+
+test('admin API needs login', async () => {
+  const r = await fetch(BASE + '/api/admin/shops');
+  assert.equal(r.status, 401);
+  const w = await post('/api/admin/login', { password: 'wrong' });
+  assert.equal(w.status, 401);
+});
+
+test('offline license covers whole paid period', async () => {
+  const reg = await post('/api/register', { businessName: 'Rural', phone: '0771234567', deviceId: 'DRURAL' });
+  await post('/api/admin/shop', { shopId: reg.body.shopId, action: 'extend', months: 6 }, adminToken);
+  const r = await post('/api/admin/shop', { shopId: reg.body.shopId, action: 'offlineLicense', deviceId: 'DRURAL' }, adminToken);
+  const c = claims(r.body.license.split('~').pop());
+  assert.ok(c.exp > Date.now() + 150 * 86400000);
+});
+
+test('paynow hash signs and verifies like Paynow', () => {
+  const pn = createPaynow({ integrationId: '1201', integrationKey: '3e9fed89-60e1-4ce5-ab6e-6b1eb2d4f977' });
+  const values = ['Ok', 'https://www.paynow.co.zw/x', '42'];
+  const hash = crypto.createHash('sha512').update(values.join('') + '3e9fed89-60e1-4ce5-ab6e-6b1eb2d4f977').digest('hex').toUpperCase();
+  const text = `status=Ok&pollurl=${encodeURIComponent(values[1])}&amount=42&hash=${hash}`;
+  const r = pn.parseResult(text);
+  assert.equal(r.valid, true);
+  const tampered = pn.parseResult(text.replace('amount=42', 'amount=1'));
+  assert.equal(tampered.valid, false);
+});

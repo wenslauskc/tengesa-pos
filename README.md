@@ -1,0 +1,152 @@
+# Tengesa POS
+
+*Tengesa* is Shona for "sell". It's a point-of-sale system for small businesses in Zimbabwe that you sell as a subscription. It works offline, and you control a kill switch that locks out shops that haven't paid.
+
+| Selling (laptop / tablet) | Selling (phone) | Locked (unpaid / kill switch) |
+|---|---|---|
+| ![](docs/screenshots/sell-desktop.png) | ![](docs/screenshots/sell-phone.png) | ![](docs/screenshots/locked.png) |
+
+## What's in it
+
+**For the shop (the POS app)**
+- **Works offline.** Data is stored on the device and the app installs from the browser, so a lost signal doesn't stop sales.
+- **Multi-currency selling.** Prices are set in USD and customers can pay in USD, ZiG or Rand at the shop's own rate. One sale can mix payments, e.g. $5 cash + ZiG 100 + EcoCash.
+- **Payment methods:** cash, EcoCash, swipe/card, InnBucks, OneMoney, bank transfer, on account (credit) and store credit.
+- **Change as credit.** When there are no coins, the change can be saved on the customer's account instead of handing out sweets.
+- **Credit book:** credit sales, debt payments, credit limits and WhatsApp payment reminders.
+- **Receipts** print on 58mm/80mm thermal printers or A4, or go out on WhatsApp.
+- **Barcode scanners** work: plug in a USB or Bluetooth scanner and scan.
+- **Stock:** receive deliveries, write off damage/theft/expiry, do stock takes, get low-stock alerts and send an order list to a supplier on WhatsApp.
+- **Price changes:** raise prices by % in one step when suppliers increase.
+- **Expenses** (rent, ZESA, transport…) feed into net profit.
+- **Reports:** sales, gross profit, net profit, best sellers, sales by payment method, cashier and category, plus CSV export.
+- **Cash-up:** count the drawer in each currency at end of day, see whether it's over or short, print a Z-report.
+- **Staff PINs** with Owner / Manager / Cashier roles, so cashiers can't see profit or change settings.
+- **Hold sales, refunds, discounts, and quick items** (selling something that isn't in the product list).
+- **12 business templates** with starter products: tuckshop, grocery, hardware, pharmacy, salon, restaurant, clothing, butchery, bottle store, agro-dealer, electronics, services.
+- **Backup & restore** to a file that can be shared on WhatsApp or Google Drive.
+
+**For you (the admin at `/admin/`)**
+- A list of every shop with its status, last-seen time, devices and usage.
+- **Kill switch:** suspend a shop and every one of its devices locks. Online devices lock within about a minute; offline devices lock when they next connect, or when their offline allowance runs out.
+- **Expire now:** forces payment before the shop can trade again.
+- **Log out a single device.**
+- Record manual payments (EcoCash to your number, cash), extend subscriptions or set a date.
+- **Voucher codes** to sell through agents.
+- **Offline licenses** for shops with no internet, sent to them by WhatsApp or SMS.
+- Plans, prices, trial length and grace days are all editable. You can also send an announcement to every shop.
+
+**Payments:** [Paynow](https://www.paynow.co.zw) handles EcoCash, OneMoney and InnBucks (the customer gets a USSD prompt on their phone) and Visa/Mastercard/ZimSwitch (web checkout). The subscription renews automatically when payment comes through.
+
+## How the licence and kill switch work
+
+1. When a shop registers, it gets a **14-day free trial**.
+2. Your server **signs** a license (ECDSA P-256). The app checks the signature with your public key, so the check works offline.
+3. A license is valid until **whichever comes first**: the end of the paid period plus grace days, or 7 days since the device last reached your server (the "offline allowance").
+4. While online, the app **checks in every minute**. That's how the kill switch reaches devices quickly.
+5. If the phone's clock is moved back to dodge expiry, the app detects it and locks.
+6. A locked shop **keeps its data**. It can pay, enter a voucher, or download its data, but it can't sell.
+
+> **Being honest about limits:** this is a web app, so a skilled programmer with a shop's device in hand could modify the code on that one device. Licensing raises the cost of cheating; it can't make cheating impossible. For small shops it's a strong deterrent. The real protection is the value you give: updates, support and your server (payments, vouchers, linked devices).
+
+## Run it locally (5 minutes)
+
+You need [Node.js 18+](https://nodejs.org). There's nothing to `npm install`.
+
+```bash
+cd server
+```
+```bash
+cp .env.example .env
+```
+```bash
+node server.js
+```
+
+- POS app: http://localhost:8080
+- Admin: http://localhost:8080/admin/ (the password is `ADMIN_PASSWORD` from `.env`; if that's empty, the server prints a generated one)
+- Without Paynow keys, payments run in **demo mode** and confirm after about 6 seconds with no real money moving.
+
+Run the tests:
+
+```bash
+cd server && npm test
+```
+
+## Go live
+
+### 1. Get a server and domain
+A small VPS (1 GB RAM, about $5/month) works, e.g. Hetzner, DigitalOcean, Contabo, or a local host such as ZOL/Liquid. Point a domain such as `pos.yourbusiness.co.zw` at it.
+
+**HTTPS is required.** Offline mode and the license checks only work over https. [Caddy](https://caddyserver.com) sets up HTTPS for you. Its `/etc/caddy/Caddyfile` is two lines:
+
+```
+pos.yourbusiness.co.zw {
+    reverse_proxy localhost:8080
+}
+```
+
+### 2. Run the server permanently
+Copy the project to the server, fill in `server/.env`, then create the systemd unit file `/etc/systemd/system/tengesa.service`:
+
+```ini
+[Unit]
+Description=Tengesa POS
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/tengesa-pos/server
+ExecStart=/usr/bin/node server.js
+Restart=always
+User=www-data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now tengesa
+```
+
+### 3. Connect Paynow (to receive real money)
+1. Sign up at paynow.co.zw as a merchant and complete KYC.
+2. Go to **Receive Payments → New Integration**, then copy the Integration ID and Key into `.env` (`PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`).
+3. Set `PAYNOW_AUTH_EMAIL` to your Paynow account email and `PUBLIC_URL` to your https address.
+4. Restart. The admin dashboard stops showing "Demo payments mode".
+5. Test with Paynow's test numbers (0771111111 = success, 0773333333 = cancelled) before going live.
+
+### 4. Set your prices & support number
+In Admin → **Settings**, set the plan prices (defaults: Starter $8, Business $15, Pro $25 per month; yearly = 10 months' price), trial days, grace days, offline allowance, and **your WhatsApp support number**. Shops see that number on the lock screen.
+
+### 5. Back up these files
+`server/data/` holds everything. **`license-private.pem` matters most:** if you lose it, every shop's license stops validating and they all have to check in again. The server keeps 30 days of daily snapshots in `server/data/backups/`. Copy that folder off the server regularly.
+
+## Getting shops onto it
+- The shop opens your link in Chrome and taps **Install** (or uses the menu → "Add to Home screen").
+- **Second till:** on device 1 go to Settings → Subscription → Get link code. On device 2 choose "Link to my shop" and enter the code.
+- **Shop with no internet at all:** they send you the Device ID shown on the screen. You click **Offline license** in the admin and send the text back on WhatsApp, and they paste it in.
+- **Pays you directly** (cash or EcoCash to your number): Admin → shop → Record payment, or sell them a voucher code.
+
+## Project layout
+```
+app/                 POS app (plain HTML/CSS/JS, no build step)
+  js/main.js         startup, setup wizard, login, lock screen, navigation
+  js/sell.js         sell screen, checkout, receipts
+  js/license.js      offline license checks + check-in (kill switch client)
+  js/db.js           on-device storage (IndexedDB)
+  js/...             products/stock, customers, reports, settings
+  sw.js              offline caching
+server/
+  server.js          API: register, check-in, payments, vouchers, admin
+  lib/license.js     license signing
+  lib/paynow.js      Paynow integration
+  admin/index.html   your admin dashboard
+  test/              automated tests
+```
+
+## Ideas for next versions
+- Sync between tills (right now each device keeps its own stock and sales).
+- ZIMRA fiscal device (FDMS) integration for VAT-registered shops.
+- Shona and Ndebele translations.
+- SMS reminders for shops with no WhatsApp.
+- A reseller/agent commission dashboard.
