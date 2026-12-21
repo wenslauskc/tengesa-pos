@@ -11,6 +11,7 @@ import * as db from './db.js';
 const DEVICE_SETTINGS = ['printerWidth', 'autoPrint', 'autoLockMin']; // printer etc. differ per till
 const EVERY = 20 * 1000;
 const PAGE = 300;
+const SEND_BYTES = 3_000_000; // keep each upload well under the server's 8 MB limit
 
 export function createSync({ getIds, onApplied, onStatus, onLocked }) {
   const st = { running: false, lastSync: 0, pending: 0, error: '', online: navigator.onLine };
@@ -128,15 +129,21 @@ export function createSync({ getIds, onApplied, onStatus, onLocked }) {
     for (let round = 0; round < 200; round++) {
       const box = await db.outboxPage(PAGE);
       const changes = [];
+      const sent = [];
+      let bytes = 0;
       for (const o of box) {
         const rec = await db.get(o.s, o.rid);
+        const size = rec ? JSON.stringify(rec).length : 60;
+        if (sent.length && bytes + size > SEND_BYTES) break; // photos make records big: send in smaller pieces
+        bytes += size;
+        sent.push(o);
         changes.push(rec ? { s: o.s, id: o.rid, u: rec._u || 0, d: 0, v: rec } : { s: o.s, id: o.rid, u: Math.floor(o.t), d: 1 });
       }
       const cursor = (await db.kvGet('syncCursor')) || 0;
       const r = await request({ shopId: ids.shopId, deviceId: ids.deviceId, deviceKey: ids.deviceKey, cursor, changes });
       // Remove only outbox rows that were not edited again while we were sending.
       await db.batch(['outbox'], async (b) => {
-        for (const o of box) { const cur = await b.get('outbox', o.id); if (cur && cur.t === o.t) await b.del('outbox', o.id); }
+        for (const o of sent) { const cur = await b.get('outbox', o.id); if (cur && cur.t === o.t) await b.del('outbox', o.id); }
       });
       const epoch = await db.kvGet('syncEpoch');
       if (epoch == null) await db.kvSet('syncEpoch', r.epoch);

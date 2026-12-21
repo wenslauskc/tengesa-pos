@@ -3,7 +3,7 @@ import {
   S, newCart, cartTotals, lineTotal, money, moneyIn, moneyAll, convert, toBase, curs, cur, baseCur,
   productById, customerById, can, categories, catColor, isLow,
 } from './state.js';
-import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtNum, fmtTime } from './util.js';
+import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtNum, fmtTime, safeImg } from './util.js';
 import { PAYMENT_METHODS } from './templates.js';
 import { receiptHTML, printReceipt, whatsappReceipt, qtyStr } from './receipt.js';
 import { pickCustomer } from './customers.js';
@@ -88,8 +88,10 @@ function drawGrid() {
   if (!list.length) { grid.innerHTML = '<div class="empty">Nothing matches your search.</div>'; return; }
   grid.innerHTML = list.slice(0, 300).map((p) => {
     const out = p.trackStock && p.stock <= 0;
-    return `<button class="tile ${out ? 'out' : ''}" data-id="${p.id}" style="--tile:${catColor(p.category || 'General')}">
-      <span class="tile-top"><span class="tile-ava">${esc(initials(p.name))}</span>
+    const img = safeImg(p.img);
+    return `<button class="tile ${out ? 'out' : ''} ${img ? 'has-img' : ''}" data-id="${p.id}" style="--tile:${catColor(p.category || 'General')}">
+      ${img ? `<span class="tile-img"><img src="${img}" alt="" loading="lazy"></span>` : ''}
+      <span class="tile-top">${img ? '<span></span>' : `<span class="tile-ava">${esc(initials(p.name))}</span>`}
       ${p.trackStock ? `<span class="tile-stock ${out ? 'bad' : isLow(p) ? 'warn' : ''}">${out ? 'Out' : qtyStr(p.stock) + ' left'}</span>` : ''}</span>
       <span class="tile-name">${esc(p.name)}</span>
       ${p.code && S.settings.showCodes !== false ? `<span class="tile-code">${esc(p.code)}</span>` : ''}

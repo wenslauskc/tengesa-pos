@@ -11,6 +11,7 @@
 **For the shop (the POS app)**
 - **Back office for owners, simple till for staff.** The owner and managers get a Home dashboard (today's sales, profit, debts, low stock, best sellers, quick actions) and the full back office. Cashiers get just the till.
 - **You choose what each role can do:** discounts, price changes, removing items, credit sales, refunds, expenses, products, stock, reports. When a cashier isn't allowed, a manager can **approve it on the spot with their PIN**, and the approval is saved on the sale.
+- **Product photos (optional):** add or take a photo in the product form; it shows on the Sell tiles, works offline and syncs to every till.
 - **Product codes:** type your own codes or let the app suggest them (BAK-001, DAI-002… or 1001, 1002…). Type a code on the Sell screen to add the item, or `3*BAK-001` for three. Codes are in CSV import/export.
 - **Print barcode labels** (Code 128) with name and price, on A4 label sheets, a label printer or a receipt printer, then scan them with any barcode scanner.
 - **Works offline.** Data is stored on the device and the app installs from the browser, so a lost signal doesn't stop sales.

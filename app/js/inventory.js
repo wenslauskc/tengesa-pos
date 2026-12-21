@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { S, money, productById, isLow, categories, baseCur, can } from './state.js';
-import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtDateTime, download, toCSV, parseCSV, whatsappLink, isoDay } from './util.js';
+import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtDateTime, download, toCSV, parseCSV, whatsappLink, isoDay, safeImg, shrinkImage } from './util.js';
 import { qtyStr } from './receipt.js';
 import { nextCode, codeClash, CODE_OK, printLabels } from './codes.js';
 
@@ -51,7 +51,7 @@ function rows() {
     const margin = p.price ? Math.round(((p.price - (p.cost || 0)) / p.price) * 100) : 0;
     return `<tr class="click ${p.active === false ? 'inactive' : ''}" data-id="${p.id}">
       <td>${p.code ? `<span class="code-pill">${esc(p.code)}</span>` : '<span class="muted small">—</span>'}</td>
-      <td><b>${esc(p.name)}</b>${p.barcode ? `<div class="muted small">▥ ${esc(p.barcode)}</div>` : ''}${p.active === false ? ' <span class="tag">hidden</span>' : ''}</td>
+      <td><span class="p-name">${safeImg(p.img) ? `<img class="p-thumb" src="${safeImg(p.img)}" alt="">` : ''}<span><b>${esc(p.name)}</b>${p.barcode ? `<div class="muted small">▥ ${esc(p.barcode)}</div>` : ''}${p.active === false ? ' <span class="tag">hidden</span>' : ''}</span></span></td>
       <td class="hide-sm">${esc(p.category || 'General')}</td>
       <td class="r">${money(p.price)}${p.unit !== 'each' ? `<span class="muted small">/${esc(p.unit)}</span>` : ''}</td>
       ${showCost ? `<td class="r hide-sm">${money(p.cost || 0)}</td><td class="r hide-sm ${margin < 10 ? 'red' : ''}">${margin}%</td>` : ''}
@@ -66,6 +66,14 @@ export function editProduct(p = null) {
   const cats = categories();
   const m = modal(`<div class="modal-head"><h3>${isNew ? 'Add product' : 'Edit product'}</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <form class="modal-body form">
+      <div class="photo-row">
+        <div class="photo-box" id="ph-box" title="Product photo"></div>
+        <div class="photo-side"><b>Photo</b> <span class="muted small">(optional)</span>
+          <p class="muted small">Helps staff find items fast. On a phone you can take the picture straight away.</p>
+          <div class="btn-row" style="margin:.4rem 0 0"><button type="button" class="btn small" id="ph-add"><i data-i="upload"></i><span id="ph-add-t">Add photo</span></button><button type="button" class="btn small ghost" id="ph-rm" hidden><i data-i="trash-2"></i>Remove</button></div>
+          <input type="file" id="ph-file" accept="image/*" hidden>
+        </div>
+      </div>
       <label>Name *<input class="input" name="name" required value="${esc(p?.name || '')}" autofocus></label>
       <div class="row">
         <label class="grow">Selling price (${esc(baseCur().code)}) *<input class="input big" name="price" type="number" step="0.01" min="0" inputmode="decimal" required value="${p ? (p.price / 100).toFixed(2) : ''}"></label>
@@ -92,6 +100,23 @@ export function editProduct(p = null) {
     <div class="modal-foot">${!isNew ? '<button class="btn danger-ghost" data-del>Delete</button>' : ''}<span class="spacer"></span>
       <button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button></div>`, { wide: true });
   const f = $('form', m.el);
+  // photo (optional)
+  let img = safeImg(p?.img);
+  const showPhoto = () => {
+    $('#ph-box', m.el).innerHTML = img ? `<img src="${img}" alt="">` : `<span>${esc((f.name.value || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?')}</span>`;
+    $('#ph-add-t', m.el).textContent = img ? 'Change photo' : 'Add photo';
+    $('#ph-rm', m.el).hidden = !img;
+  };
+  showPhoto();
+  f.name.addEventListener('input', () => { if (!img) showPhoto(); });
+  $('#ph-add', m.el).onclick = () => $('#ph-file', m.el).click();
+  $('#ph-box', m.el).onclick = () => $('#ph-file', m.el).click();
+  $('#ph-rm', m.el).onclick = () => { img = ''; showPhoto(); };
+  $('#ph-file', m.el).onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    try { img = await shrinkImage(file); showPhoto(); } catch (err) { toast(err.message, 'err'); }
+  };
   const tog = () => { $('#stock-fields', m.el).style.display = f.trackStock.checked ? '' : 'none'; };
   f.trackStock.onchange = tog; tog();
   $('[data-gen]', m.el).onclick = () => {
@@ -118,6 +143,7 @@ export function editProduct(p = null) {
       unit: f.unit.value, barcode: bc, code, trackStock: f.trackStock.checked,
       lowStock: f.lowStock.value === '' ? null : parseFloat(f.lowStock.value), active: f.active.checked, updatedAt: Date.now(),
     });
+    if (img) obj.img = img; else delete obj.img;
     if (isNew) obj.stock = opening;
     await db.tx(['products', 'stockMoves'], (w) => {
       w.put('products', obj);

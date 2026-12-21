@@ -72,12 +72,18 @@ export function createSync(dataDir) {
 
   function pull(shop, cursor) {
     const m = meta(shop);
-    const rows = q.pull.all(shop, Number(cursor) || 0, PAGE);
+    let rows = q.pull.all(shop, Number(cursor) || 0, PAGE);
+    const full = rows.length === PAGE;
+    // Keep each answer to about 3 MB (product photos make records bigger).
+    let bytes = 0, n = 0;
+    for (const r of rows) { bytes += (r.data || '').length; n++; if (bytes > 3_000_000) break; }
+    const trimmed = n < rows.length;
+    rows = rows.slice(0, n);
     return {
       epoch: m.epoch,
       full: !!m.full,
       cursor: rows.length ? rows[rows.length - 1].seq : Math.min(Number(cursor) || 0, m.seq),
-      more: rows.length === PAGE,
+      more: full || trimmed,
       changes: rows.map((r) => ({ s: r.store, id: r.id, u: r.updated, dev: r.device, d: r.deleted ? 1 : 0, v: r.deleted ? null : JSON.parse(r.data) })),
     };
   }

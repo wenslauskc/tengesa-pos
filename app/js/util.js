@@ -134,3 +134,26 @@ export function parseCSV(text) {
   if (cur || row.length) { row.push(cur); rows.push(row); }
   return rows.filter((r) => r.some((v) => v.trim() !== ''));
 }
+
+// ---------- product photos ----------
+// Photos are shrunk on the device to a small square (about 10-25 KB) so they work offline,
+// sync quickly between tills and fit in backups.
+export const safeImg = (s) => (typeof s === 'string' && s.length < 60000 && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '');
+export async function shrinkImage(file, size = 240, maxChars = 32000) {
+  if (!file || !/^image\//.test(file.type)) throw new Error('Choose a photo (JPG or PNG)');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not open that photo')); i.src = url; });
+    const c = document.createElement('canvas'); c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+    const s = Math.min(img.naturalWidth, img.naturalHeight); // centre square crop
+    g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+    const webp = c.toDataURL('image/webp', 0.8).startsWith('data:image/webp');
+    const type = webp ? 'image/webp' : 'image/jpeg';
+    let out = '';
+    for (const q of [0.8, 0.7, 0.6, 0.5, 0.4]) { out = c.toDataURL(type, q); if (out.length <= maxChars) break; }
+    if (out.length > maxChars) { c.width = c.height = 160; c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 160, 160); out = c.toDataURL(type, 0.6); }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
