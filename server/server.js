@@ -145,9 +145,18 @@ function publicShop(shop) {
     tills: Object.fromEntries(Object.entries(shop.devices).filter(([, d]) => !d.revoked).map(([id, d]) => [id, d.name || 'Till'])),
   };
 }
+// The app version this server hands out (read from the app files, so a deploy updates it).
+let appVer = { v: '', at: 0 };
+function latestAppVersion() {
+  if (Date.now() - appVer.at > 60000) {
+    try { appVer = { v: (fs.readFileSync(path.join(APP_DIR, 'js', 'license.js'), 'utf8').match(/APP_VERSION = '([^']+)'/) || [])[1] || '', at: Date.now() }; } catch { appVer.at = Date.now(); }
+  }
+  return appVer.v;
+}
 function publicInfo() {
   const s = db.settings;
   return {
+    appVersion: latestAppVersion(),
     support: { name: s.supportName, phone: s.supportPhone },
     broadcast: s.broadcast || '',
     plans: s.plans,

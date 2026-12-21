@@ -4,7 +4,7 @@
 import { PUBKEY } from './pubkey.js';
 import { kvGet, kvSet } from './db.js';
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.4.1';
 const CHECKIN_EVERY = 60 * 1000;
 let pubKeyP;
 function pubKey() {
@@ -110,6 +110,7 @@ export function createLicense({ onChange }) {
   }
 
   async function adopt(r) {
+    if (r.appVersion) L.latestApp = r.appVersion;
     if (r.shopId) await kvSet('shopId', r.shopId);
     if (r.plans) await kvSet('serverInfo', { plans: r.plans, support: r.support, broadcast: r.broadcast, payments: r.payments, yearlyMonthsCharged: r.yearlyMonthsCharged });
     if (r.shop) await kvSet('shopInfo', r.shop);

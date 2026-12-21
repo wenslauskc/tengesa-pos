@@ -52,6 +52,8 @@ const fdt = (t) => t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', mon
 const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 const usd = (n) => '$' + Number(n || 0).toFixed(2);
 let token = sessionStorage.getItem('adm');
+let latestApp = '';
+fetch('/api/info').then((r) => r.json()).then((d) => { latestApp = d.appVersion || ''; const el = document.getElementById('appver'); if (el) el.textContent = 'App v' + latestApp; }).catch(() => {});
 let tab = 'shops', shops = [], settings = null, filter = 'all', q = '';
 function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 2500); }
 async function api(path, body) {
@@ -64,7 +66,7 @@ async function api(path, body) {
 function render() {
   if (!token) return renderLogin();
   $('#root').innerHTML = `<header><b>Tengesa Admin</b><nav>${[['shops', 'Shops'], ['payments', 'Payments'], ['vouchers', 'Vouchers'], ['settings', 'Settings']].map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</nav>
-    <span style="flex:1"></span><button class="btn s" id="logout">Log out</button></header><main id="main"></main>`;
+    <span style="flex:1"></span><span class="mu sm" id="appver" title="Version tills download from this server">${latestApp ? 'App v' + esc(latestApp) : ''}</span> <button class="btn s" id="logout">Log out</button></header><main id="main"></main>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); });
   $('#logout').onclick = () => { token = null; sessionStorage.removeItem('adm'); render(); };
   ({ shops: renderShops, payments: renderPayments, vouchers: renderVouchers, settings: renderSettings })[tab]();
@@ -140,7 +142,7 @@ async function openShop(id) {
     <div class="sec"><h3>Plan & devices</h3>
       <div class="row"><label>Plan<select class="in" id="pp">${plans.map(([k, p]) => `<option value="${k}" ${k === x.plan ? 'selected' : ''}>${esc(p.name)} (${p.devices} devices)</option>`).join('')}</select></label>
       <label>Custom device limit<input class="in" id="dl" type="number" min="1" value="${x.deviceLimit || ''}" placeholder="plan default"></label><button class="btn" id="setplan">Save</button></div>
-      <table>${Object.entries(x.devices).map(([did, v]) => `<tr><td><b>${esc(v.name)}</b><div class="mu sm mono">${did}</div><div class="mu sm">seen ${ago(v.lastSeen)} · v${esc(v.appVersion || '?')}</div></td>
+      <table>${Object.entries(x.devices).map(([did, v]) => `<tr><td><b>${esc(v.name)}</b><div class="mu sm mono">${did}</div><div class="mu sm">seen ${ago(v.lastSeen)} · v${esc(v.appVersion || '?')}${latestApp && v.appVersion && v.appVersion !== latestApp ? ` <span class="tag t-trial" title="Updates itself next time it is online and not in the middle of a sale">updating to v${esc(latestApp)}</span>` : ''}</div></td>
         <td>${v.revoked ? '<span class="tag t-suspended">removed</span>' : '<span class="tag t-active">active</span>'}</td>
         <td style="text-align:right">${v.revoked ? `<button class="btn s" data-restore="${did}">Restore</button> <button class="btn s" data-deld="${did}">Delete</button>` : `<button class="btn s d" data-revoke="${did}">Log out device</button>`}
         <button class="btn s" data-offl="${did}">Offline license</button></td></tr>`).join('') || '<tr><td class="mu">No devices</td></tr>'}</table>

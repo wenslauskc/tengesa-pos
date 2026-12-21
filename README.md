@@ -92,27 +92,35 @@ pos.yourbusiness.co.zw {
 }
 ```
 
-### 2. Run the server permanently
-Copy the project to the server, fill in `server/.env`, then create the systemd unit file `/etc/systemd/system/tengesa.service`:
-
-```ini
-[Unit]
-Description=Tengesa POS
-After=network.target
-
-[Service]
-WorkingDirectory=/opt/tengesa-pos/server
-ExecStart=/usr/bin/node server.js
-Restart=always
-User=www-data
-
-[Install]
-WantedBy=multi-user.target
-```
+### 2. Set up the server (one command)
+On the fresh Ubuntu server, after pointing your domain at it:
 
 ```bash
-sudo systemctl enable --now tengesa
+curl -fsSL https://raw.githubusercontent.com/wenslauskc/tengesa-pos/main/deploy/install-server.sh -o install-server.sh
+sudo bash install-server.sh pos.yourbusiness.co.zw
 ```
+
+This installs Node.js 22 and Caddy (automatic HTTPS), puts the code in `/opt/tengesa-pos` and the data in `/var/lib/tengesa`, starts the server, and switches on **automatic updates**. At the end it prints your admin password.
+
+## Updates: push once, every shop updates itself
+Shops never install anything and nobody visits them. There is one server (yours) and every till loads the app from it.
+
+1. **You push to GitHub `main`** (first set a new version with `./deploy/release.sh 1.4.2`).
+2. **Your server checks GitHub every 5 minutes.** It pulls the new code, runs the tests and restarts. If a test fails, it stays on the old version, so a bad push can't take the shops down.
+3. **Every till checks in with the server every minute.** When the server has a newer version, the till downloads it in the background and keeps working (offline too).
+4. **The till switches over at a quiet moment:** no sale in progress, no window open, nobody typing. It reloads by itself (about a second) and shows "Tengesa POS was updated to version …". A sale in progress is never interrupted.
+
+In the admin, each device shows its version, and **"updating to v…"** if it hasn't switched yet. A till that is offline updates the next time it gets internet.
+
+Useful commands on the server:
+
+```bash
+journalctl -u tengesa-update -n 50     # update history
+sudo systemctl start tengesa-update    # update right now instead of waiting
+journalctl -u tengesa -f               # server log
+```
+
+**Don't give shops the laptop test package** (`dist/TengesaPOS.zip`). It's only for trying the system on your own computer. Shops just open your https link.
 
 ### 3. Connect Paynow (to receive real money)
 1. Sign up at paynow.co.zw as a merchant and complete KYC.
@@ -153,6 +161,8 @@ app/                 POS app (plain HTML/CSS/JS, no build step)
   js/home.js         owner dashboard
   js/approve.js      manager PIN approval
   js/codes.js        product codes, barcodes, labels
+  js/update.js       automatic updates on each till
+  js/icons.js        line icons
   js/...             products/stock, customers, reports, settings
   sw.js              offline caching
 server/
@@ -162,6 +172,10 @@ server/
   lib/sync.js        sync store (SQLite)
   admin/index.html   your admin dashboard
   test/              automated tests
+deploy/
+  install-server.sh  one-time Ubuntu server setup (HTTPS + auto-updates)
+  auto-update.sh     pulls from GitHub, tests, restarts (every 5 min)
+  release.sh         set a new app version before pushing
 ```
 
 ## Ideas for next versions

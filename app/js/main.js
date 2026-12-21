@@ -6,6 +6,7 @@ import { nextCode } from './codes.js';
 import { $, $$, esc, uid, toast, modal, startOfDay, DAY, whatsappLink, fmtDate } from './util.js';
 import { createLicense, LOCK_TEXT } from './license.js';
 import { createSync } from './sync.js';
+import { startUpdates, serverVersion } from './update.js';
 import { BUSINESS_TYPES, DEFAULT_CURRENCIES } from './templates.js';
 import { renderSell, sellKeyHandler } from './sell.js';
 import { renderSales, renderExpenses, renderCashup } from './views.js';
@@ -29,7 +30,7 @@ const NAV = [
 ];
 const GROUP_TITLE = { till: 'Till', office: 'Back office' };
 
-const lic = createLicense({ onChange: () => { route(); if (lic.state.status === 'ok') sync.syncNow(); } });
+const lic = createLicense({ onChange: () => { route(); if (lic.state.status === 'ok') sync.syncNow(); serverVersion(lic.state.latestApp); } });
 setLicense(lic);
 const sync = createSync({
   getIds: async () => (lic.state.status === 'ok' ? { shopId: lic.state.shopId, deviceId: lic.state.deviceId, deviceKey: await db.kvGet('deviceKey') } : null),
@@ -500,7 +501,11 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); wind
 (async function boot() {
   try {
     startIcons();
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    startUpdates({
+      // Only switch to a new version between sales, with no window open and nobody typing.
+      isSafe: () => !S.cart.lines.length && !document.querySelector('.modal-wrap') && !(document.activeElement && document.activeElement.value),
+      onUpdated: (v) => setTimeout(() => toast(`Tengesa POS was updated to version ${v}`), 800),
+    });
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await loadAll();
     await lic.evaluate();

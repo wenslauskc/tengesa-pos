@@ -1,13 +1,13 @@
 // Offline support: the whole app is cached on the device. API calls always go to the network.
-const VERSION = 'tengesa-v1.4.0';
+const VERSION = 'tengesa-v1.4.1';
 const SHELL = [
   '/', '/index.html', '/css/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/js/main.js', '/js/db.js', '/js/util.js', '/js/state.js', '/js/license.js', '/js/pubkey.js', '/js/templates.js',
-  '/js/receipt.js', '/js/sell.js', '/js/customers.js', '/js/inventory.js', '/js/views.js', '/js/reports.js', '/js/settings.js', '/js/sync.js', '/js/approve.js', '/js/codes.js', '/js/home.js', '/js/icons.js', '/fonts/inter.woff2',
+  '/js/receipt.js', '/js/sell.js', '/js/customers.js', '/js/inventory.js', '/js/views.js', '/js/reports.js', '/js/settings.js', '/js/sync.js', '/js/approve.js', '/js/codes.js', '/js/home.js', '/js/icons.js', '/js/update.js', '/fonts/inter.woff2',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
