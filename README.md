@@ -25,6 +25,7 @@
 - **Hold sales, refunds, discounts, and quick items** (selling something that isn't in the product list).
 - **12 business templates** with starter products: tuckshop, grocery, hardware, pharmacy, salon, restaurant, clothing, butchery, bottle store, agro-dealer, electronics, services.
 - **Backup & restore** to a file that can be shared on WhatsApp or Google Drive.
+- **5 colour themes** (Midnight Blue, Ocean Teal, Emerald, Sunset, Royal Purple) that each shop picks in Settings → Look & colours.
 
 **For you (the admin at `/admin/`)**
 - A list of every shop with its status, last-seen time, devices and usage.

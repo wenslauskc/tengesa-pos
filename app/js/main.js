@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { S, loadAll, saveSettings, can, ROLES, curs, money } from './state.js';
+import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme } from './state.js';
 import { $, $$, esc, uid, toast, modal, startOfDay, DAY, whatsappLink, fmtDate } from './util.js';
 import { createLicense, LOCK_TEXT } from './license.js';
 import { BUSINESS_TYPES, DEFAULT_CURRENCIES } from './templates.js';
@@ -53,7 +53,7 @@ function route(force = false) {
 
 // ------------------------------------------------------------------ SETUP WIZARD
 function renderSetup() {
-  const st = { step: 1, type: 'tuckshop', zig: 26.8, zar: false, samples: true };
+  const st = { step: 1, type: 'tuckshop', zig: 26.8, zar: false, samples: true, theme: 'midnight' };
   const draw = () => {
     let body = '';
     if (st.step === 1) {
@@ -80,11 +80,13 @@ function renderSetup() {
         </form>
         <div class="btn-row"><button class="btn" data-go="2">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-next3">Next →</button></div>`;
     } else if (st.step === 4) {
-      body = `<h2>Money</h2>
+      body = `<h2>Money & colours</h2>
         <form class="form" id="w-money">
           <p class="muted">Prices are set in US dollars. Customers can also pay in ZiG or Rand at your rate — you can change rates any time.</p>
           <label>ZiG rate (1 USD = ? ZiG)<input class="input big" name="zig" type="number" step="any" value="${st.zig}"></label>
           <label class="check"><input type="checkbox" name="zar" ${st.zar ? 'checked' : ''}> Also accept South African Rand</label>
+          <div class="field-label">Choose your colours</div>
+          <div class="swatches">${Object.entries(THEMES).map(([k, t]) => `<button type="button" class="swatch ${k === st.theme ? 'on' : ''}" data-theme-pick="${k}" title="${t.label}" style="background:linear-gradient(135deg, ${t.side} 50%, ${t.brand} 50%)"></button>`).join('')}</div>
           <label class="check"><input type="checkbox" name="samples" ${st.samples ? 'checked' : ''}> Add example products for a ${esc(BUSINESS_TYPES[st.type].label)} (you can edit or delete them)</label>
         </form>
         <div class="btn-row"><button class="btn" data-go="3">← Back</button><span class="spacer"></span><button class="btn primary big" id="w-next4">Next →</button></div>`;
@@ -102,6 +104,11 @@ function renderSetup() {
     app.innerHTML = `<div class="setup"><div class="setup-card">${st.step > 1 ? `<div class="steps">${[2, 3, 4, 5].map((n) => `<i class="${n <= st.step ? 'on' : ''}"></i>`).join('')}</div>` : ''}${body}</div></div>`;
     $$('[data-go]', app).forEach((b) => b.onclick = () => { st.step = Number(b.dataset.go); draw(); });
     $$('[data-type]', app).forEach((b) => b.onclick = () => { st.type = b.dataset.type; draw(); });
+    $$('[data-theme-pick]', app).forEach((b) => b.onclick = () => {
+      const f = $('#w-money', app);
+      Object.assign(st, { zig: Number(f.zig.value) || st.zig, zar: f.zar.checked, samples: f.samples.checked, theme: b.dataset.themePick });
+      applyTheme(st.theme); draw();
+    });
     const link = $('#w-link', app);
     if (link) link.onclick = linkFlow;
     const off = $('#w-offline', app);
@@ -143,7 +150,7 @@ async function finishLocalSetup(st, pin) {
   const currencies = DEFAULT_CURRENCIES.map((c) => ({ ...c }));
   currencies[1].rate = st.zig;
   currencies[2].on = st.zar;
-  await saveSettings({ bizName: st.bizName, bizType: st.type, phone: st.phone, city: st.city, currencies });
+  await saveSettings({ bizName: st.bizName, bizType: st.type, phone: st.phone, city: st.city, currencies, theme: st.theme });
   const salt = uid();
   const owner = { id: uid('u'), name: st.ownerName || 'Owner', role: 'owner', salt, pinHash: await hashPin(pin, salt), active: true, createdAt: Date.now() };
   await db.put('users', owner);
@@ -308,7 +315,7 @@ function renderShell() {
       </div>
     </header>
     <div id="banners"></div>
-    <nav class="side">${items.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}</nav>
+    <nav class="side"><div class="side-brand"><span class="logo">T</span>Tengesa POS</div>${items.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}</nav>
     <main id="main"></main>
     <nav class="bottom">${mobileMain.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}
       ${items.length > 4 ? '<a href="#" id="more-btn"><span>☰</span>More</a>' : ''}</nav>

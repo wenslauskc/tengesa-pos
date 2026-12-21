@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { S, saveSettings, ROLES, money, baseCur } from './state.js';
+import { S, saveSettings, ROLES, money, baseCur, THEMES } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink } from './util.js';
 import { BUSINESS_TYPES } from './templates.js';
 import { APP_VERSION } from './license.js';
@@ -12,13 +12,13 @@ export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
 
 export function renderSettings(el, initialTab) {
   if (initialTab) tab = initialTab;
-  const tabs = [['business', 'Business'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
+  const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
   el.innerHTML = `<div class="page-head"><h2>Settings</h2></div>
     <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
     <div id="set-body"></div>`;
   $$('[data-t]', el).forEach((b) => b.onclick = () => { tab = b.dataset.t; renderSettings(el); });
   const body = $('#set-body', el);
-  ({ business, money: moneyTab, receipt, users, subscription, data })[tab](body, el);
+  ({ business, look, money: moneyTab, receipt, users, subscription, data })[tab](body, el);
 }
 
 function bindForm(form, keys, after) {
@@ -48,6 +48,15 @@ function business(el, page) {
     <label class="grow">VAT number<input class="input" name="vatNo" value="${esc(s.vatNo)}"></label></div>
     <button class="btn primary">Save</button></form>`;
   bindForm($('form', el), ['bizName', 'bizType', 'phone', 'address', 'city', 'taxId', 'vatNo'], () => { document.dispatchEvent(new Event('tengesa:shell')); });
+}
+
+function look(el) {
+  el.innerHTML = `<div class="card narrow">
+    <h3>Colours</h3><p class="muted small">Pick the look you like. It changes straight away on this device.</p>
+    <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme-card ${k === S.settings.theme ? 'on' : ''}" data-th="${k}" style="--tp-brand:${t.brand}">
+      <div class="theme-prev"><div class="tp-side" style="background:${t.side}"><i></i><i></i><i></i><i></i></div><div class="tp-main"><b></b><b></b><b></b><b></b></div></div>
+      <span>${esc(t.label)}</span></button>`).join('')}</div></div>`;
+  $$('[data-th]', el).forEach((b) => b.onclick = async () => { await saveSettings({ theme: b.dataset.th }); look(el); toast('Colours updated'); });
 }
 
 function moneyTab(el) {

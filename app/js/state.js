@@ -7,8 +7,22 @@ export const DEFAULT_SETTINGS = {
   receiptFooter: 'Thank you for shopping with us!', receiptHeader: '',
   currencies: DEFAULT_CURRENCIES, taxRate: 0, taxInclusive: true, printerWidth: 58, autoPrint: false,
   autoLockMin: 0, allowNegativeStock: true, cashierCanEditPrice: false, cashierCanDiscount: false,
-  lowStockDefault: 5, requireCustomerForCredit: true,
+  lowStockDefault: 5, requireCustomerForCredit: true, theme: 'midnight',
 };
+
+export const THEMES = {
+  midnight: { label: 'Midnight Blue', brand: '#2f5bea', side: '#0f1b2d' },
+  ocean: { label: 'Ocean Teal', brand: '#0e7490', side: '#0b2530' },
+  emerald: { label: 'Emerald', brand: '#0f8a5f', side: '#0c241c' },
+  sunset: { label: 'Sunset', brand: '#c2491f', side: '#2a1611' },
+  royal: { label: 'Royal Purple', brand: '#6d3fd6', side: '#1c1433' },
+};
+export function applyTheme(name = S.settings.theme) {
+  const t = THEMES[name] ? name : 'midnight';
+  document.documentElement.dataset.theme = t;
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m) m.content = THEMES[t].side;
+}
 
 export const S = {
   settings: { ...DEFAULT_SETTINGS },
@@ -26,10 +40,12 @@ export async function loadAll() {
   [S.products, S.customers, S.users, S.held] = await Promise.all([db.all('products'), db.all('customers'), db.all('users'), db.all('held')]);
   S.products.sort((a, b) => a.name.localeCompare(b.name));
   S.customers.sort((a, b) => a.name.localeCompare(b.name));
+  applyTheme();
 }
 export async function saveSettings(patch) {
   Object.assign(S.settings, patch);
   await db.kvSet('settings', S.settings);
+  if ('theme' in patch) applyTheme();
 }
 
 // ---- currencies (first currency is the base; all money stored in base cents) ----
@@ -87,10 +103,11 @@ export function productById(id) { return S.products.find((p) => p.id === id); }
 export function customerById(id) { return S.customers.find((c) => c.id === id); }
 export function isLow(p) { return p.trackStock && p.stock <= (p.lowStock ?? S.settings.lowStockDefault); }
 
+// A fixed, calm palette for the thin category strip on product cards. No red (red means "problem").
+const CAT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#84cc16', '#f97316', '#64748b'];
 export function catColor(name) {
-  let h = 0;
-  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return `hsl(${h} 55% 92%)`;
+  const i = categories().indexOf(name);
+  return CAT_COLORS[(i < 0 ? 0 : i) % CAT_COLORS.length];
 }
 export function categories() {
   return [...new Set(S.products.filter((p) => p.active !== false).map((p) => p.category || 'General'))].sort();
