@@ -5,7 +5,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 
-export const SYNC_STORES = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'cashups', 'kv'];
+export const SYNC_STORES = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'cashups', 'quotes', 'kv'];
 const INSERT_ONLY = new Set(['stockMoves', 'custTx']);
 const MAX_RECORD = 200_000; // bytes per record
 const PAGE = 500;

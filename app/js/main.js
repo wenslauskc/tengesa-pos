@@ -10,6 +10,7 @@ import { startUpdates, serverVersion } from './update.js';
 import { BUSINESS_TYPES, DEFAULT_CURRENCIES } from './templates.js';
 import { renderSell, sellKeyHandler } from './sell.js';
 import { renderSales, renderExpenses, renderCashup } from './views.js';
+import { renderQuotes } from './quotes.js';
 import { renderProducts, renderStock } from './inventory.js';
 import { renderCustomers } from './customers.js';
 import { renderReports } from './reports.js';
@@ -20,6 +21,7 @@ const NAV = [
   { id: 'home', label: 'Home', icon: '<i data-i="house"></i>', perm: 'reports', group: 'top', render: renderHome },
   { id: 'sell', label: 'Sell', icon: '<i data-i="shopping-cart"></i>', perm: 'sell', group: 'till', render: renderSell },
   { id: 'sales', label: 'Sales', icon: '<i data-i="receipt"></i>', perm: 'sell', group: 'till', render: renderSales },
+  { id: 'quotes', label: 'Quotes', icon: '<i data-i="file-text"></i>', perm: 'sell', group: 'till', render: renderQuotes },
   { id: 'customers', label: 'Customers', icon: '<i data-i="users"></i>', perm: 'customers', group: 'till', render: renderCustomers },
   { id: 'cashup', label: 'Cash-up', icon: '<i data-i="hand-coins"></i>', perm: 'cashup', group: 'till', render: renderCashup },
   { id: 'products', label: 'Products', icon: '<i data-i="package"></i>', perm: 'products', group: 'office', render: renderProducts },

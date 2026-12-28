@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = {
   currencies: DEFAULT_CURRENCIES, taxRate: 0, taxInclusive: true, printerWidth: 58, autoPrint: false,
   autoLockMin: 0, allowNegativeStock: true, cashierCanEditPrice: false, cashierCanDiscount: false,
   lowStockDefault: 5, requireCustomerForCredit: true, theme: 'midnight', perms: null, codePrefix: 'auto', showCodes: true,
+  email: '', quoteValidDays: 7, quoteTerms: null, quoteBank: '',
 };
 
 export const THEMES = {

@@ -1,11 +1,11 @@
 // IndexedDB storage: all shop data lives on the device, so the till works with no internet.
 const DB_NAME = 'tengesa';
-const DB_VERSION = 2;
-export const STORES = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'held', 'cashups', 'kv', 'outbox'];
+const DB_VERSION = 3;
+export const STORES = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'held', 'cashups', 'quotes', 'kv', 'outbox'];
 // Shared between the shop's tills. 'held' (parked sales) and most of 'kv' stay on this device.
-export const SYNCED = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'cashups', 'kv'];
+export const SYNCED = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'cashups', 'quotes', 'kv'];
 const DEV_STAMPED = new Set(['sales', 'custTx', 'expenses', 'cashups', 'stockMoves']); // which till made it
-const LOCAL_KV = ['license', 'device', 'shopId', 'clockMax', 'deviceKey', 'syncEpoch', 'syncCursor', 'syncInit', 'lastBackup', 'seq', 'lockReason', 'lockMessage', 'serverInfo', 'shopInfo', 'ratesUpdated', 'lastStockTake'];
+const LOCAL_KV = ['license', 'device', 'shopId', 'clockMax', 'deviceKey', 'syncEpoch', 'syncCursor', 'syncInit', 'lastBackup', 'seq', 'lockReason', 'lockMessage', 'serverInfo', 'shopInfo', 'ratesUpdated', 'lastStockTake', 'qseq'];
 const isSynced = (store, obj) => (store === 'kv' ? obj && obj.k === 'settings' : SYNCED.includes(store));
 let thisDevice = null;
 export const setDevice = (d) => { thisDevice = d; };
@@ -17,7 +17,7 @@ function stamp(store, obj) {
   if (DEV_STAMPED.has(store) && !obj.dev && thisDevice) obj.dev = thisDevice;
 }
 const outboxRow = (store, id) => ({ id: store + '|' + id, s: store, rid: id, t: Date.now() + Math.random() });
-const INDEXED = { sales: ['ts'], custTx: ['customerId', 'ts'], expenses: ['ts'], stockMoves: ['ts', 'productId'], cashups: ['ts'] };
+const INDEXED = { sales: ['ts'], custTx: ['customerId', 'ts'], expenses: ['ts'], stockMoves: ['ts', 'productId'], cashups: ['ts'], quotes: ['ts'] };
 
 let dbp;
 function open() {

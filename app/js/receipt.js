@@ -65,12 +65,13 @@ export function receiptText(sale) {
   return L.join('\n');
 }
 
-export function printHTML(html) {
+export function printHTML(html, { a4 = false } = {}) {
   let area = document.getElementById('print-area');
   if (!area) { area = document.createElement('div'); area.id = 'print-area'; document.body.appendChild(area); }
   area.innerHTML = html;
   document.body.classList.add('printing');
-  const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  document.body.classList.toggle('print-a4', a4);
+  const done = () => { document.body.classList.remove('printing', 'print-a4'); window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
   setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
 }

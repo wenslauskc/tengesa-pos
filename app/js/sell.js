@@ -8,6 +8,7 @@ import { PAYMENT_METHODS } from './templates.js';
 import { receiptHTML, printReceipt, whatsappReceipt, qtyStr } from './receipt.js';
 import { pickCustomer } from './customers.js';
 import { approve, noteApproval } from './approve.js';
+import { quoteFromCart, markQuoteSold } from './quotes.js';
 
 let root;
 const NOTES = { USD: [1, 2, 5, 10, 20, 50, 100], ZiG: [10, 20, 50, 100, 200, 500], ZAR: [10, 20, 50, 100, 200] };
@@ -180,6 +181,7 @@ function drawCart(flashPid) {
       <div class="cart-actions">
         <button class="btn" id="cart-disc" ${S.cart.lines.length ? '' : 'disabled'}>${can('discount') ? '' : '<i data-i="lock-keyhole"></i>'}% Discount</button>
         <button class="btn" id="cart-hold" ${S.cart.lines.length ? '' : 'disabled'}>Hold</button>
+        <button class="btn" id="cart-quote" ${S.cart.lines.length ? '' : 'disabled'} title="Make a quotation from these items"><i data-i="file-text"></i>Quote</button>
         <button class="btn danger-ghost" id="cart-clear" ${S.cart.lines.length ? '' : 'disabled'}><i data-i="x"></i>Clear</button>
       </div>
       <button class="btn go pay-btn" id="cart-pay" ${S.cart.lines.length ? '' : 'disabled'}><span>Charge</span><b class="pay-amt">${money(t.total)}</b></button>
@@ -193,6 +195,7 @@ function drawCart(flashPid) {
   $('#cart-held', cart).onclick = showHeld;
   $('#cart-disc', cart).onclick = async () => { const by = await approve('discount', 'Give a discount'); if (by) cartDiscount(by); };
   $('#cart-hold', cart).onclick = holdSale;
+  $('#cart-quote', cart).onclick = () => quoteFromCart(() => { if (root && root.isConnected) renderSell(root); });
   $('#cart-clear', cart).onclick = async () => {
     if (!(await confirmBox('Cancel this whole sale?', { ok: 'Cancel sale', danger: true }))) return;
     if (!(await approve('voidItems', 'Cancel a sale'))) return;
@@ -468,7 +471,7 @@ async function completeSale(t, st) {
     subtotal: t.subtotal, discount: t.discount, tax: t.tax, total: t.total, payments: st.payments,
     change: changeBase && !st.changeToCredit ? { currency: st.changeCur, amount: convert(changeBase, st.changeCur), base: changeBase } : null,
     changeToCredit: changeBase && st.changeToCredit ? changeBase : 0,
-    status: 'done', note: S.cart.note || '',
+    status: 'done', note: S.cart.note || '', quoteId: S.cart.quoteId || undefined,
     approvals: (S.cart.approvals || []).map(({ action, by, ts }) => ({ action, by, ts })),
   };
   const touched = [];
@@ -499,6 +502,7 @@ async function completeSale(t, st) {
       ctx.forEach((x) => w.put('custTx', { id: uid('c'), customerId: cust.id, ts: sale.ts, ref: sale.no, userName: S.user.name, ...x }));
     }
   });
+  if (sale.quoteId) await markQuoteSold(sale.quoteId, sale);
   S.cart = newCart();
   S.sell.showCart = false;
   if (root && root.isConnected) renderSell(root);

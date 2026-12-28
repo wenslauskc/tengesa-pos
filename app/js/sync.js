@@ -56,8 +56,9 @@ export function createSync({ getIds, onApplied, onStatus, onLocked }) {
   async function applyRemote(changes) {
     const touched = new Set();
     if (!changes.length) return touched;
-    await db.batch(['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'cashups', 'kv'], async (b) => {
+    await db.batch(db.SYNCED, async (b) => {
       for (const c of changes) {
+        if (!db.SYNCED.includes(c.s)) continue; // made by a newer version of the app
         const local = await b.get(c.s, c.id);
         if (c.s === 'stockMoves' || c.s === 'custTx') {
           if (local || c.d) continue; // ledger entries are added once, never changed

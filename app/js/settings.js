@@ -1,3 +1,4 @@
+import { DEFAULT_QUOTE_TERMS, showQuote } from './quotes.js';
 import * as db from './db.js';
 import { S, saveSettings, ROLES, money, baseCur, THEMES, PERM_GROUPS, APPROVABLE, rolePerms, DEFAULT_PERMS } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink } from './util.js';
@@ -14,13 +15,13 @@ export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
 
 export function renderSettings(el, initialTab) {
   if (initialTab) tab = initialTab;
-  const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
+  const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['quotes', 'Quotations'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
   el.innerHTML = `<div class="page-head"><p class="page-hint">Your shop details, staff, colours and how the till works.</p></div>
     <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
     <div id="set-body"></div>`;
   $$('[data-t]', el).forEach((b) => b.onclick = () => { tab = b.dataset.t; renderSettings(el); });
   const body = $('#set-body', el);
-  ({ business, look, money: moneyTab, receipt, users, subscription, data })[tab](body, el);
+  ({ business, look, money: moneyTab, receipt, quotes: quoteSettings, users, subscription, data })[tab](body, el);
 }
 
 function bindForm(form, keys, after) {
@@ -43,13 +44,14 @@ function business(el, page) {
   el.innerHTML = `<form class="card form narrow">
     <label>Business name<input class="input" name="bizName" value="${esc(s.bizName)}" required></label>
     <label>Type of business<select class="input" name="bizType">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.bizType ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
-    <label>Phone<input class="input" name="phone" value="${esc(s.phone)}"></label>
+    <div class="row"><label class="grow">Phone<input class="input" name="phone" value="${esc(s.phone)}"></label>
+    <label class="grow">Email<input class="input" name="email" type="email" value="${esc(s.email || '')}" placeholder="shown on quotations"></label></div>
     <label>Address<input class="input" name="address" value="${esc(s.address)}" placeholder="e.g. Shop 4, Main Street"></label>
     <label>Town / City<input class="input" name="city" value="${esc(s.city)}" placeholder="e.g. Harare, Bulawayo, Mutare"></label>
     <div class="row"><label class="grow">BP / TIN number<input class="input" name="taxId" value="${esc(s.taxId)}"></label>
     <label class="grow">VAT number<input class="input" name="vatNo" value="${esc(s.vatNo)}"></label></div>
     <button class="btn primary">Save</button></form>`;
-  bindForm($('form', el), ['bizName', 'bizType', 'phone', 'address', 'city', 'taxId', 'vatNo'], () => { document.dispatchEvent(new Event('tengesa:shell')); });
+  bindForm($('form', el), ['bizName', 'bizType', 'phone', 'email', 'address', 'city', 'taxId', 'vatNo'], () => { document.dispatchEvent(new Event('tengesa:shell')); });
 }
 
 function look(el) {
@@ -86,6 +88,34 @@ function moneyTab(el) {
     await saveSettings({ currencies, taxRate: Math.max(0, Number(f.taxRate.value) || 0), taxInclusive: f.taxInclusive.checked });
     await db.kvSet('ratesUpdated', Date.now());
     toast('Saved');
+  };
+}
+
+function quoteSettings(el) {
+  const s = S.settings;
+  el.innerHTML = `<form class="card form narrow">
+    <h3><i data-i="file-text"></i>Quotations</h3>
+    <p class="muted small">These appear on every quotation you print or send. Your business name, address, phone, email and tax numbers come from the <b>Business</b> tab.</p>
+    <label>Quotes are valid for (days)<input class="input" name="quoteValidDays" type="number" min="1" max="365" value="${Number(s.quoteValidDays) || 7}"></label>
+    <label>Terms and conditions <span class="muted small">(one per line)</span><textarea class="input" name="quoteTerms" rows="6">${esc(s.quoteTerms ?? DEFAULT_QUOTE_TERMS)}</textarea></label>
+    <label>Banking details <span class="muted small">(optional, one per line)</span><textarea class="input" name="quoteBank" rows="4" placeholder="e.g. CBZ Bank, Account name: My Shop, Account no. 01234567890, Branch: Bulawayo&#10;EcoCash merchant code: 123456">${esc(s.quoteBank || '')}</textarea></label>
+    <div class="btn-row"><button class="btn primary">Save</button><button type="button" class="btn" id="qs-preview"><i data-i="eye"></i>See an example</button></div></form>`;
+  const f = $('form', el);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    await saveSettings({ quoteValidDays: Math.max(1, Number(f.quoteValidDays.value) || 7), quoteTerms: f.quoteTerms.value.trim(), quoteBank: f.quoteBank.value.trim() });
+    toast('Saved');
+  };
+  $('#qs-preview', el).onclick = () => {
+    const sample = S.products.filter((p) => p.active !== false).slice(0, 3);
+    const lines = (sample.length ? sample : [{ id: '', name: 'Example item', price: 1000, unit: 'each' }]).map((p, i) => ({ pid: p.id, name: p.name, price: p.price, qty: i + 1, unit: p.unit || 'each', disc: 0, code: p.code || '' }));
+    const sub = lines.reduce((a, l) => a + l.price * l.qty, 0);
+    const r = (Number(s.taxRate) || 0) / 100;
+    const tax = r ? (s.taxInclusive ? sub - Math.round(sub / (1 + r)) : Math.round(sub * r)) : 0;
+    showQuote({ id: 'example', no: 'Q-01-0001', ts: Date.now(), validUntil: Date.now() + (Number(f.quoteValidDays.value) || 7) * 864e5, status: 'example',
+      customer: { name: 'Example Customer (Pvt) Ltd', contact: 'Mr T. Moyo', phone: '0771234567', address: '12 Main Street, Bulawayo' },
+      lines, subtotal: sub, discount: 0, tax, total: s.taxInclusive ? sub : sub + tax, taxRate: Number(s.taxRate) || 0, taxInclusive: !!s.taxInclusive,
+      notes: 'This is an example. Save your settings, then make a real quotation from the till.', userName: S.user.name });
   };
 }
 
