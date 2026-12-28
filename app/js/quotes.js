@@ -2,7 +2,7 @@
 // printed on A4 (or saved as PDF), sent by WhatsApp, and turned into a sale when the customer agrees.
 // Nothing here touches stock or money until the quote becomes a sale.
 import * as db from './db.js';
-import { S, newCart, cartTotals, lineTotal, money, curs, customerById, productById } from './state.js';
+import { S, newCart, cartTotals, lineTotal, money, curs, customerById, productById, shopLogo, bizInitials } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, fmtDate, whatsappLink, isoDay } from './util.js';
 import { printHTML, qtyStr } from './receipt.js';
 import { pickCustomer } from './customers.js';
@@ -105,18 +105,17 @@ export function quoteHTML(q) {
   const showCodes = q.lines.some((l) => l.code);
   const anyDisc = q.lines.some((l) => l.disc);
   const terms = String(st.quoteTerms ?? DEFAULT_QUOTE_TERMS).split('\n').map((x) => x.trim()).filter(Boolean);
-  const bank = String(st.quoteBank || '').split('\n').map((x) => x.trim()).filter(Boolean);
-  const initials = (st.bizName || 'S').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const logo = shopLogo();
   const vatLabel = q.taxRate ? `VAT ${q.taxRate}%${q.taxInclusive ? ' (included)' : ''}` : '';
   const alt = curs().slice(1).map((x) => money(q.total, x.code));
   const status = quoteStatus(q);
   return `<div class="qdoc">
     <header class="qd-head">
       <div class="qd-biz">
-        <div class="qd-logo">${esc(initials)}</div>
+        ${logo ? `<img class="qd-logoimg" src="${logo}" alt="">` : `<div class="qd-logo">${esc(bizInitials())}</div>`}
         <div>
           <div class="qd-bizname">${esc(st.bizName)}</div>
-          ${st.receiptHeader ? `<div class="qd-tag">${esc(st.receiptHeader)}</div>` : ''}
+          ${st.motto ? `<div class="qd-tag">${esc(st.motto)}</div>` : ''}
           <div class="qd-small">
             ${[st.address, st.city].filter(Boolean).length ? `<div>${esc([st.address, st.city].filter(Boolean).join(', '))}</div>` : ''}
             ${st.phone ? `<div>Tel: ${esc(st.phone)}</div>` : ''}
@@ -159,7 +158,6 @@ export function quoteHTML(q) {
     <div class="qd-bottom">
       <div class="qd-notes">
         ${q.notes ? `<div class="qd-box"><div class="qd-label">Notes</div><div class="pre">${esc(q.notes)}</div></div>` : ''}
-        ${bank.length ? `<div class="qd-box"><div class="qd-label">Banking details</div>${bank.map((b) => `<div>${esc(b)}</div>`).join('')}<div class="qd-small" style="margin-top:4px">Please use <b>${esc(q.no)}</b> as the reference when you pay.</div></div>` : ''}
       </div>
       <div class="qd-totals">
         <div><span>Subtotal</span><span>${money(q.subtotal)}</span></div>
@@ -189,8 +187,6 @@ export function quoteText(q) {
   if (q.taxRate) L.push(`VAT ${q.taxRate}%${q.taxInclusive ? ' (incl.)' : ''}: ${money(q.tax)}`);
   L.push(`*TOTAL: ${money(q.total)}*`);
   if (q.notes) L.push('', q.notes);
-  const bank = String(st.quoteBank || '').trim();
-  if (bank) L.push('', '*Banking details*', bank, `Reference: ${q.no}`);
   return L.join('\n');
 }
 

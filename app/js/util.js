@@ -157,3 +157,22 @@ export async function shrinkImage(file, size = 240, maxChars = 32000) {
     return out;
   } finally { URL.revokeObjectURL(url); }
 }
+
+// Shop logo: keep its shape and any see-through background, fit inside 480 x 200.
+export async function shrinkLogo(file, maxChars = 110000) {
+  if (!file || !/^image\//.test(file.type)) throw new Error('Choose a picture (PNG or JPG)');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not open that picture')); i.src = url; });
+    let out = '';
+    for (const [W, H] of [[480, 200], [360, 150], [240, 100]]) {
+      const k = Math.min(1, W / img.naturalWidth, H / img.naturalHeight);
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const webp = c.toDataURL('image/webp', 0.9);
+      out = webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/png');
+      if (out.length <= maxChars) return out;
+    }
+    throw new Error('That picture is too detailed. Try a simpler or smaller logo.');
+  } finally { URL.revokeObjectURL(url); }
+}

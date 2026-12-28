@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme, isBackOffice } from './state.js';
+import { S, loadAll, saveSettings, can, ROLES, curs, money, THEMES, applyTheme, isBackOffice, brandMark, shopLogo } from './state.js';
 import { renderHome } from './home.js';
 import { startIcons } from './icons.js';
 import { nextCode } from './codes.js';
@@ -264,7 +264,7 @@ async function offlineLicenseFlow() {
 }
 
 function renderFirstOwner() {
-  app.innerHTML = `<div class="setup"><div class="setup-card"><div class="hero-logo">T</div><h2>${esc(S.settings.bizName)}</h2>
+  app.innerHTML = `<div class="setup"><div class="setup-card">${brandMark('hero-logo')}<h2>${esc(S.settings.bizName)}</h2>
     <p class="lead">This device is activated. Create the owner login for this device.</p>
     <button class="btn primary big block" id="fo">Create owner PIN</button></div></div>`;
   $('#fo', app).onclick = () => editUser(null, async (u) => { await loadAll(); S.user = S.users.find((x) => x.id === u.id); route(true); }, { forceOwner: true });
@@ -309,7 +309,7 @@ function renderLogin(selectedId) {
   const sel = users.find((u) => u.id === selectedId) || (users.length === 1 ? users[0] : null);
   let pin = '';
   app.innerHTML = `<div class="setup login"><div class="setup-card">
-    <div class="hero-logo">T</div><h2>${esc(S.settings.bizName)}</h2>
+    ${brandMark('hero-logo')}<h2>${esc(S.settings.bizName)}</h2>
     <div class="login-clock" id="l-clock"></div>
     ${!sel ? `<p class="muted center">Who is working?</p><div class="user-grid">${users.map((u) => `<button class="user-tile" data-u="${u.id}"><span class="avatar big role-${u.role}">${esc(u.name[0] || '?')}</span>${esc(u.name)}<small>${ROLES[u.role]}</small></button>`).join('')}</div>`
     : `<div class="who"><span class="avatar big role-${sel.role}">${esc(sel.name[0])}</span><span class="who-name"><b>${esc(sel.name)}</b><small class="muted">${ROLES[sel.role]} · ${isBackOffice(sel) ? 'Back office' : 'Till'}</small></span>${users.length > 1 ? '<button class="btn ghost small" id="l-switch">Change</button>' : ''}</div>
@@ -366,7 +366,7 @@ function renderShell() {
   const sideClosed = localStorage.getItem('tengesa-side') === 'closed';
   app.innerHTML = `<div class="shell${sideClosed ? ' side-closed' : ''}">
     <header class="top">
-      <div class="brand"><button class="side-toggle" id="side-toggle" title="Show or hide the menu (Ctrl+B)" aria-label="Show or hide the menu"><i data-i="${sideClosed ? 'panel-left' : 'panel-left-close'}"></i></button><span class="logo">T</span><h1 class="page-title" id="page-title"></h1></div>
+      <div class="brand"><button class="side-toggle" id="side-toggle" title="Show or hide the menu (Ctrl+B)" aria-label="Show or hide the menu"><i data-i="${sideClosed ? 'panel-left' : 'panel-left-close'}"></i></button>${brandMark()}<h1 class="page-title" id="page-title"></h1></div>
       <div class="top-right">
         <span id="sync" class="sync-badge"></span>
         <span id="net" class="net"></span>
@@ -375,7 +375,7 @@ function renderShell() {
       </div>
     </header>
     <div id="banners"></div>
-    <nav class="side"><div class="side-brand"><span class="logo">T</span><span class="side-name"><b class="biz">${esc(S.settings.bizName)}</b><small>Tengesa POS</small></span></div>
+    <nav class="side">${sideBrand()}
       ${['top', 'till', 'office'].map((g) => { const its = items.filter((n) => n.group === g); return its.length ? `${office && GROUP_TITLE[g] ? `<div class="side-sec">${GROUP_TITLE[g]}</div>` : ''}${its.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}` : ''; }).join('')}
       <div class="side-foot"><button class="side-user" id="side-user"><span class="avatar role-${S.user.role}">${esc(S.user.name[0])}</span><span><b>${esc(S.user.name)}</b><small>${ROLES[S.user.role]}</small></span></button><button class="side-lock" id="side-lock" title="Lock till / switch user"><i data-i="lock"></i></button></div>
     </nav>
@@ -412,7 +412,20 @@ function navigate(id, keepScroll = false) {
   main.scrollTop = keepScroll ? y : 0;
 }
 window.addEventListener('hashchange', () => { if (routeKey.startsWith('app')) navigate(location.hash.slice(1)); });
-document.addEventListener('tengesa:shell', () => { if (routeKey.startsWith('app')) { const b = $('.biz', app); if (b) b.textContent = S.settings.bizName; } });
+document.addEventListener('tengesa:shell', () => {
+  if (!routeKey.startsWith('app')) return;
+  const sb = $('.side-brand', app); if (sb) sb.outerHTML = sideBrand(); // name, motto or logo changed
+  $$('.top .logo', app).forEach((el) => { el.outerHTML = brandMark(); });
+});
+
+// Top of the menu: the shop's logo in full (if they uploaded one), its name and motto.
+function sideBrand() {
+  const st = S.settings;
+  const motto = st.motto ? `<small class="motto custom">${esc(st.motto)}</small>` : '<small class="motto">Tengesa POS</small>';
+  const logo = shopLogo();
+  if (logo) return `<div class="side-brand with-img"><span class="side-logoimg"><img src="${logo}" alt="${esc(st.bizName)}"></span><span class="side-name"><b class="biz">${esc(st.bizName)}</b>${motto}</span></div>`;
+  return `<div class="side-brand">${brandMark()}<span class="side-name"><b class="biz">${esc(st.bizName)}</b>${motto}</span></div>`;
+}
 
 async function updateTopbar() {
   const L = lic.state;

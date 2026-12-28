@@ -1,4 +1,4 @@
-import { S, money, moneyIn, lineTotal, cur } from './state.js';
+import { S, money, moneyIn, lineTotal, cur, shopLogo } from './state.js';
 import { esc, fmtDateTime, whatsappLink } from './util.js';
 import { PAYMENT_METHODS } from './templates.js';
 
@@ -14,7 +14,9 @@ export function receiptHTML(sale) {
   const alt = S.settings.currencies.filter((c, i) => i > 0 && c.on)
     .map((c) => `<div class="alt">${esc(c.code)} @ ${c.rate}: ${money(sale.total, c.code)}</div>`).join('');
   return `<div class="receipt w${st.printerWidth}">
+    ${st.logoOnReceipt !== false && shopLogo() ? `<div class="c"><img class="r-logo" src="${shopLogo()}" alt=""></div>` : ''}
     <div class="c b big">${esc(st.bizName)}</div>
+    ${st.motto ? `<div class="c">${esc(st.motto)}</div>` : ''}
     ${st.receiptHeader ? `<div class="c">${esc(st.receiptHeader)}</div>` : ''}
     ${st.address || st.city ? `<div class="c">${esc([st.address, st.city].filter(Boolean).join(', '))}</div>` : ''}
     ${st.phone ? `<div class="c">Tel: ${esc(st.phone)}</div>` : ''}

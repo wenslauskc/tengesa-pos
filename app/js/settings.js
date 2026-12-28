@@ -1,7 +1,7 @@
 import { DEFAULT_QUOTE_TERMS, showQuote } from './quotes.js';
 import * as db from './db.js';
-import { S, saveSettings, ROLES, money, baseCur, THEMES, PERM_GROUPS, APPROVABLE, rolePerms, DEFAULT_PERMS } from './state.js';
-import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink } from './util.js';
+import { S, saveSettings, ROLES, money, baseCur, THEMES, PERM_GROUPS, APPROVABLE, rolePerms, DEFAULT_PERMS, shopLogo, bizInitials } from './state.js';
+import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink, shrinkLogo } from './util.js';
 import { BUSINESS_TYPES } from './templates.js';
 import { APP_VERSION } from './license.js';
 
@@ -42,7 +42,16 @@ function bindForm(form, keys, after) {
 function business(el, page) {
   const s = S.settings;
   el.innerHTML = `<form class="card form narrow">
+    <div class="brand-row">
+      <div class="brand-logo" id="lg-box" title="Your logo">${shopLogo() ? `<img src="${shopLogo()}" alt="">` : `<span>${esc(bizInitials())}</span>`}</div>
+      <div class="grow"><b>Your logo</b> <span class="muted small">(optional)</span>
+        <p class="muted small" style="margin:.2rem 0 .5rem">Shows in the menu, on the login screen, on quotations and on receipts. A PNG with a see-through background looks best. No logo? Your initials are used.</p>
+        <div class="btn-row" style="margin:0"><button type="button" class="btn small" id="lg-add"><i data-i="upload"></i>${shopLogo() ? 'Change logo' : 'Upload logo'}</button>${shopLogo() ? '<button type="button" class="btn small ghost" id="lg-rm"><i data-i="trash-2"></i>Remove</button>' : ''}</div>
+        <input type="file" id="lg-file" accept="image/png,image/jpeg,image/webp" hidden>
+      </div>
+    </div>
     <label>Business name<input class="input" name="bizName" value="${esc(s.bizName)}" required></label>
+    <label>Motto / slogan <span class="muted small">(optional)</span><input class="input" name="motto" value="${esc(s.motto || '')}" maxlength="60" placeholder="e.g. Quality you can trust"></label>
     <label>Type of business<select class="input" name="bizType">${Object.entries(BUSINESS_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.bizType ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
     <div class="row"><label class="grow">Phone<input class="input" name="phone" value="${esc(s.phone)}"></label>
     <label class="grow">Email<input class="input" name="email" type="email" value="${esc(s.email || '')}" placeholder="shown on quotations"></label></div>
@@ -51,7 +60,17 @@ function business(el, page) {
     <div class="row"><label class="grow">BP / TIN number<input class="input" name="taxId" value="${esc(s.taxId)}"></label>
     <label class="grow">VAT number<input class="input" name="vatNo" value="${esc(s.vatNo)}"></label></div>
     <button class="btn primary">Save</button></form>`;
-  bindForm($('form', el), ['bizName', 'bizType', 'phone', 'email', 'address', 'city', 'taxId', 'vatNo'], () => { document.dispatchEvent(new Event('tengesa:shell')); });
+  bindForm($('form', el), ['bizName', 'motto', 'bizType', 'phone', 'email', 'address', 'city', 'taxId', 'vatNo'], () => { document.dispatchEvent(new Event('tengesa:shell')); business(el); });
+  const setLogo = async (logo) => { await saveSettings({ logo }); document.dispatchEvent(new Event('tengesa:shell')); business(el); toast(logo ? 'Logo saved. It now shows across the app.' : 'Logo removed'); };
+  $('#lg-add', el).onclick = () => $('#lg-file', el).click();
+  $('#lg-box', el).onclick = () => $('#lg-file', el).click();
+  $('#lg-file', el).onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    try { await setLogo(await shrinkLogo(file)); } catch (err) { toast(err.message, 'err'); }
+  };
+  const rm = $('#lg-rm', el);
+  if (rm) rm.onclick = async () => { if (await confirmBox('Remove your logo? Your initials will show instead.', { ok: 'Remove' })) setLogo(''); };
 }
 
 function look(el) {
@@ -95,15 +114,14 @@ function quoteSettings(el) {
   const s = S.settings;
   el.innerHTML = `<form class="card form narrow">
     <h3><i data-i="file-text"></i>Quotations</h3>
-    <p class="muted small">These appear on every quotation you print or send. Your business name, address, phone, email and tax numbers come from the <b>Business</b> tab.</p>
+    <p class="muted small">These appear on every quotation you print or send. Your logo, business name, motto, address, phone, email and tax numbers come from the <b>Business</b> tab.</p>
     <label>Quotes are valid for (days)<input class="input" name="quoteValidDays" type="number" min="1" max="365" value="${Number(s.quoteValidDays) || 7}"></label>
     <label>Terms and conditions <span class="muted small">(one per line)</span><textarea class="input" name="quoteTerms" rows="6">${esc(s.quoteTerms ?? DEFAULT_QUOTE_TERMS)}</textarea></label>
-    <label>Banking details <span class="muted small">(optional, one per line)</span><textarea class="input" name="quoteBank" rows="4" placeholder="e.g. CBZ Bank, Account name: My Shop, Account no. 01234567890, Branch: Bulawayo&#10;EcoCash merchant code: 123456">${esc(s.quoteBank || '')}</textarea></label>
     <div class="btn-row"><button class="btn primary">Save</button><button type="button" class="btn" id="qs-preview"><i data-i="eye"></i>See an example</button></div></form>`;
   const f = $('form', el);
   f.onsubmit = async (e) => {
     e.preventDefault();
-    await saveSettings({ quoteValidDays: Math.max(1, Number(f.quoteValidDays.value) || 7), quoteTerms: f.quoteTerms.value.trim(), quoteBank: f.quoteBank.value.trim() });
+    await saveSettings({ quoteValidDays: Math.max(1, Number(f.quoteValidDays.value) || 7), quoteTerms: f.quoteTerms.value.trim() });
     toast('Saved');
   };
   $('#qs-preview', el).onclick = () => {
@@ -127,6 +145,7 @@ function receipt(el) {
     <label>Message at bottom<input class="input" name="receiptFooter" value="${esc(s.receiptFooter)}"></label>
     <label>Printer paper width<select class="input" name="printerWidth"><option value="58" ${s.printerWidth == 58 ? 'selected' : ''}>58mm (small thermal)</option><option value="80" ${s.printerWidth == 80 ? 'selected' : ''}>80mm (large thermal)</option><option value="210" ${s.printerWidth == 210 ? 'selected' : ''}>A4 paper</option></select></label>
     <label class="check"><input type="checkbox" name="autoPrint" ${s.autoPrint ? 'checked' : ''}> Print receipt automatically after every sale</label>
+    <label class="check"><input type="checkbox" name="logoOnReceipt" ${s.logoOnReceipt !== false ? 'checked' : ''}> Print my logo at the top of receipts (if I uploaded one)</label>
     <h3>Till rules</h3>
     <label class="check"><input type="checkbox" name="allowNegativeStock" ${s.allowNegativeStock ? 'checked' : ''}> Allow selling items even when stock shows 0</label>
     <p class="muted small">What cashiers and managers may do (discounts, price changes, refunds…) is set under <b>Staff & PINs</b>.</p>
@@ -144,7 +163,7 @@ function receipt(el) {
     e.preventDefault();
     await saveSettings({
       receiptHeader: f.receiptHeader.value.trim(), receiptFooter: f.receiptFooter.value.trim(), printerWidth: Number(f.printerWidth.value),
-      autoPrint: f.autoPrint.checked, allowNegativeStock: f.allowNegativeStock.checked, codePrefix: f.codePrefix.value, showCodes: f.showCodes.checked,
+      autoPrint: f.autoPrint.checked, logoOnReceipt: f.logoOnReceipt.checked, allowNegativeStock: f.allowNegativeStock.checked, codePrefix: f.codePrefix.value, showCodes: f.showCodes.checked,
       lowStockDefault: Number(f.lowStockDefault.value) || 0, autoLockMin: Number(f.autoLockMin.value),
     });
     toast('Saved');

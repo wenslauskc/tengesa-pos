@@ -8,7 +8,7 @@ export const DEFAULT_SETTINGS = {
   currencies: DEFAULT_CURRENCIES, taxRate: 0, taxInclusive: true, printerWidth: 58, autoPrint: false,
   autoLockMin: 0, allowNegativeStock: true, cashierCanEditPrice: false, cashierCanDiscount: false,
   lowStockDefault: 5, requireCustomerForCredit: true, theme: 'midnight', perms: null, codePrefix: 'auto', showCodes: true,
-  email: '', quoteValidDays: 7, quoteTerms: null, quoteBank: '',
+  email: '', logo: '', motto: '', logoOnReceipt: true, quoteValidDays: 7, quoteTerms: null, quoteBank: '',
 };
 
 export const THEMES = {
@@ -147,4 +147,16 @@ export function catColor(name) {
 }
 export function categories() {
   return [...new Set(S.products.filter((p) => p.active !== false).map((p) => p.category || 'General'))].sort();
+}
+
+// ---- the shop's own brand: logo (optional) and motto ----
+export function bizInitials(name = S.settings.bizName) {
+  return String(name || 'S').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'S';
+}
+const okLogo = (s) => (typeof s === 'string' && s.length < 120000 && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '');
+export const shopLogo = () => okLogo(S.settings.logo);
+// The mark shown in the menu, top bar and login screens: their logo, or their initials.
+export function brandMark(cls = 'logo') {
+  const l = shopLogo();
+  return l ? `<span class="${cls} has-img"><img src="${l}" alt=""></span>` : `<span class="${cls}">${bizInitials().replace(/[<>&"]/g, '')}</span>`;
 }
