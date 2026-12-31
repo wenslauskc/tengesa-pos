@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { S, money, productById, isLow, categories, baseCur, can } from './state.js';
+import { S, money, productById, isLow, categories, baseCur, can, VAT_CLASSES } from './state.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtDateTime, download, toCSV, parseCSV, whatsappLink, isoDay, safeImg, shrinkImage } from './util.js';
 import { qtyStr } from './receipt.js';
 import { nextCode, codeClash, CODE_OK, printLabels } from './codes.js';
@@ -81,6 +81,7 @@ export function editProduct(p = null) {
       <div class="row">
         <label class="grow">Category<input class="input" name="category" list="cat-list" value="${esc(p?.category || '')}" placeholder="e.g. Groceries"></label>
         <label>Unit<select class="input" name="unit">${UNITS.map((u) => `<option ${u === (p?.unit || 'each') ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+        ${Number(S.settings.taxRate) > 0 ? `<label>VAT<select class="input" name="vat">${Object.entries(VAT_CLASSES).map(([k, v]) => `<option value="${k}" ${k === (p?.vat || 'std') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
       </div>
       <datalist id="cat-list">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="row">
@@ -138,7 +139,7 @@ export function editProduct(p = null) {
     const opening = isNew ? parseFloat(f.stock.value) || 0 : 0;
     Object.assign(obj, {
       name, price: toCents(f.price.value), cost: toCents(f.cost.value), category: f.category.value.trim() || 'General',
-      unit: f.unit.value, barcode: bc, code, trackStock: f.trackStock.checked,
+      unit: f.unit.value, barcode: bc, code, trackStock: f.trackStock.checked, vat: f.vat ? f.vat.value : (obj.vat || 'std'),
       lowStock: f.lowStock.value === '' ? null : parseFloat(f.lowStock.value), active: f.active.checked, updatedAt: Date.now(),
     });
     if (img) obj.img = img; else delete obj.img;

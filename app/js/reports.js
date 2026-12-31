@@ -65,7 +65,7 @@ export async function renderReports(el) {
   const showProfit = S.user.role === 'owner' || S.user.role === 'manager';
 
   el.innerHTML = `
-    <div class="page-head"><div class="actions"><button class="btn" id="r-csv">Export sales CSV</button></div></div>
+    <div class="page-head"><div class="actions"><a class="btn" href="#vat"><i data-i="file-text"></i>VAT report</a><button class="btn" id="r-csv">Export sales CSV</button></div></div>
     <div class="toolbar">
       <div class="seg wrap">${[['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['custom', 'Custom']]
     .map(([k, v]) => `<button class="${period === k ? 'on' : ''}" data-p="${k}">${v}</button>`).join('')}</div>

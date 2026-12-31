@@ -7,6 +7,7 @@
 //    item offline both count correctly.
 //  - Everything else (prices, product details, customers, staff, settings): the newest edit wins.
 import * as db from './db.js';
+import { submitQueue } from './fiscal.js';
 
 const DEVICE_SETTINGS = ['printerWidth', 'autoPrint', 'autoLockMin']; // printer etc. differ per till
 const EVERY = 20 * 1000;
@@ -167,7 +168,7 @@ export function createSync({ getIds, onApplied, onStatus, onLocked }) {
   async function syncNow() {
     if (st.running) { again = true; return; }
     st.running = true;
-    try { await run(); } catch (e) { st.error = e.message; st.online = navigator.onLine; await status(); } finally {
+    try { await run(); submitQueue().catch(() => {}); } catch (e) { st.error = e.message; st.online = navigator.onLine; await status(); } finally {
       st.running = false;
       if (again) { again = false; setTimeout(syncNow, 500); }
     }

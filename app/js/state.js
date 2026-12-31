@@ -123,18 +123,31 @@ export const isBackOffice = (u = S.user) => !!u && (u.role === 'owner' || roleCa
 
 // ---- cart maths ----
 export function lineTotal(l) { return Math.round(l.qty * l.price) - (l.disc || 0); }
+export const VAT_CLASSES = { std: 'Standard', zero: 'Zero-rated', exempt: 'Exempt' };
 export function cartTotals(cart = S.cart) {
   const subtotal = cart.lines.reduce((a, l) => a + lineTotal(l), 0);
   const discount = Math.min(cart.discount || 0, subtotal);
   const after = subtotal - discount;
   const r = (Number(S.settings.taxRate) || 0) / 100;
-  let tax = 0, total = after;
-  if (r > 0) {
-    if (S.settings.taxInclusive) tax = after - Math.round(after / (1 + r));
-    else { tax = Math.round(after * r); total = after + tax; }
-  }
+  // VAT is worked out per type: standard-rated, zero-rated or exempt. A discount on the whole
+  // sale is shared across the types in proportion; any rounding cent goes to the last type.
+  const byCls = {};
+  for (const l of cart.lines) { const c = r > 0 ? VAT_CLASSES[l.vat] ? l.vat : 'std' : 'none'; byCls[c] = (byCls[c] || 0) + lineTotal(l); }
+  const keys = Object.keys(byCls).filter((k) => byCls[k]);
+  const vat = {};
+  let left = after, tax = 0, total = after;
+  keys.forEach((k, i) => {
+    const gross = i === keys.length - 1 ? left : Math.round(byCls[k] * (subtotal ? after / subtotal : 0));
+    left -= gross;
+    let t = 0, net = gross;
+    if (k === 'std' && r > 0) {
+      if (S.settings.taxInclusive) { t = gross - Math.round(gross / (1 + r)); net = gross - t; } else { t = Math.round(gross * r); total += t; }
+    }
+    tax += t;
+    vat[k] = { net, tax: t };
+  });
   const items = cart.lines.reduce((a, l) => a + l.qty, 0);
-  return { subtotal, discount, tax, total, items };
+  return { subtotal, discount, tax, total, items, vat };
 }
 
 export function productById(id) { return S.products.find((p) => p.id === id); }

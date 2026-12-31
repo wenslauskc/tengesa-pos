@@ -1,9 +1,11 @@
 import { DEFAULT_QUOTE_TERMS, showQuote } from './quotes.js';
 import * as db from './db.js';
 import { S, saveSettings, ROLES, money, baseCur, THEMES, PERM_GROUPS, APPROVABLE, rolePerms, DEFAULT_PERMS, shopLogo, bizInitials } from './state.js';
+import { fiscalState, setFiscal, closeFiscalDay, verifyChain, fiscalRecords, queueCount, fdms, isVatShop } from './fiscal.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download, fmtDate, fmtDateTime, isoDay, DAY, whatsappLink, shrinkLogo } from './util.js';
 import { BUSINESS_TYPES } from './templates.js';
 import { APP_VERSION } from './license.js';
+import { printHTML } from './receipt.js';
 
 let lic; // license controller, set by main
 export const setLicense = (l) => { lic = l; };
@@ -15,12 +17,85 @@ export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
 
 export function renderSettings(el, initialTab) {
   if (initialTab) tab = initialTab;
-  const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['quotes', 'Quotations'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
+  const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['quotes', 'Quotations'], ['zimra', 'ZIMRA'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
   el.innerHTML = `    <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
     <div id="set-body"></div>`;
   $$('[data-t]', el).forEach((b) => b.onclick = () => { tab = b.dataset.t; renderSettings(el); });
   const body = $('#set-body', el);
-  ({ business, look, money: moneyTab, receipt, quotes: quoteSettings, users, subscription, data })[tab](body, el);
+  ({ business, look, money: moneyTab, receipt, quotes: quoteSettings, zimra, users, subscription, data })[tab](body, el);
+}
+
+// ---------------------------------------------------------------- ZIMRA (VAT + fiscalisation)
+async function zimra(el) {
+  const s = S.settings, f = await fiscalState();
+  const ok = (v) => `<i data-i="${v ? 'circle-check' : 'circle-alert'}" class="${v ? 'green' : 'amber'}"></i>`;
+  const today = f.dayOpen ? (await fiscalRecords(f.dayNo)).length : 0;
+  const waiting = f.on ? await queueCount() : 0;
+  el.innerHTML = `
+  <div class="card narrow">
+    <h3>VAT</h3>
+    <div class="checklist">
+      <div>${ok(s.taxId)} TIN <b>${esc(s.taxId || 'not set')}</b></div>
+      <div>${ok(s.vatNo)} VAT number <b>${esc(s.vatNo || 'not set')}</b></div>
+      <div>${ok(Number(s.taxRate) > 0)} VAT rate <b>${Number(s.taxRate) > 0 ? esc(String(s.taxRate)) + '%' : 'off'}</b></div>
+    </div>
+    <div class="btn-row"><button class="btn small" data-go="business">Edit TIN / VAT no.</button><button class="btn small" data-go="money">Edit VAT rate</button><a class="btn small" href="#vat">VAT report</a></div>
+  </div>
+  <div class="card narrow">
+    <div class="card-head"><h3>Fiscal records</h3><label class="switch"><input type="checkbox" id="fz-on" ${f.on ? 'checked' : ''}><i></i></label></div>
+    <p class="muted small">This till. ${fdms.connected ? 'Connected to ZIMRA.' : 'Not yet connected to ZIMRA: records are kept and sent once approved.'}</p>
+    ${f.on ? `
+    <label class="form">ZIMRA device ID<input class="input mono" id="fz-dev" value="${esc(f.deviceId)}" placeholder="from ZIMRA" maxlength="20"></label>
+    <div class="fz-grid">
+      <div><span class="muted small">Fiscal day</span><b>${f.dayNo || '—'}</b><span class="tag ${f.dayOpen ? 'good' : ''}">${f.dayOpen ? 'open' : 'closed'}</span></div>
+      <div><span class="muted small">Today</span><b>${today}</b><span class="muted small">receipts</span></div>
+      <div><span class="muted small">All time</span><b>${f.globalNo}</b><span class="muted small">receipts</span></div>
+      <div><span class="muted small">Waiting for ZIMRA</span><b>${waiting}</b></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn" id="fz-close" ${f.dayOpen ? '' : 'disabled'}><i data-i="calendar-clock"></i>Close fiscal day</button>
+      <button class="btn" id="fz-check"><i data-i="shield-check"></i>Check records</button>
+    </div>
+    <div id="fz-out"></div>
+    ${(f.days || []).length ? `<h4>Closed days</h4><div class="list">${f.days.slice(0, 7).map((d) => `<div class="list-row"><span class="grow"><b>Day ${d.no}</b> <span class="muted small">${fmtDate(d.openedAt)}</span></span><span class="muted small">${d.receipts} · ${d.credits} CN</span><b>${money(d.sales - d.refunds)}</b><button class="btn ghost small" data-zday="${d.no}"><i data-i="printer"></i></button></div>`).join('')}</div>` : ''}` : ''}
+  </div>`;
+  $$('[data-go]', el).forEach((b) => b.onclick = () => { $(`.tabs [data-t="${b.dataset.go}"]`).click(); });
+  $('#fz-on', el).onchange = async (e) => {
+    if (!e.target.checked && !(await confirmBox('Stop fiscal records on this till?', { danger: true, ok: 'Stop' }))) { e.target.checked = true; return; }
+    await setFiscal({ on: e.target.checked }); zimra(el);
+  };
+  const dev = $('#fz-dev', el);
+  if (dev) dev.onchange = async () => { await setFiscal({ deviceId: dev.value.trim().toUpperCase() }); toast('Saved'); };
+  const cl = $('#fz-close', el);
+  if (cl) cl.onclick = async () => {
+    if (!(await confirmBox('Close today’s fiscal day?', { ok: 'Close day' }))) return;
+    const d = await closeFiscalDay();
+    if (d) { printHTML(fiscalZ(d, await fiscalState())); toast(`Day ${d.no} closed`); }
+    zimra(el);
+  };
+  const ck = $('#fz-check', el);
+  if (ck) ck.onclick = async () => {
+    const r = await verifyChain();
+    $('#fz-out', el).innerHTML = r.problems.length
+      ? `<div class="warn-box"><b>${r.problems.length} problem(s)</b><br>${r.problems.slice(0, 8).map(esc).join('<br>')}</div>`
+      : `<div class="ok-box">All ${r.count} records intact.</div>`;
+  };
+  $$('[data-zday]', el).forEach((b) => b.onclick = async () => { const st = await fiscalState(); printHTML(fiscalZ(st.days.find((d) => d.no === Number(b.dataset.zday)), st)); });
+}
+function fiscalZ(d, f) {
+  const st = S.settings;
+  const t = (x) => `${fmtDate(x)} ${new Date(x).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  return `<div class="receipt w${st.printerWidth}">
+    <div class="c b big">${esc(st.bizName)}</div>
+    ${st.taxId ? `<div class="c">TIN: ${esc(st.taxId)}</div>` : ''}${st.vatNo ? `<div class="c">VAT No: ${esc(st.vatNo)}</div>` : ''}
+    <div class="hr"></div><div class="c b">FISCAL DAY REPORT</div>
+    <div>Device: ${esc(f.deviceId || 'not registered')}</div><div>Day: ${d.no}</div>
+    <div>Opened: ${t(d.openedAt)}</div><div>Closed: ${t(d.closedAt)}</div>
+    <div class="hr"></div>
+    <table><tr><td>Receipts</td><td class="r">${d.receipts}</td></tr><tr><td>Sales</td><td class="r">${money(d.sales)}</td></tr>
+    <tr><td>Credit notes</td><td class="r">${d.credits}</td></tr><tr><td>Refunds</td><td class="r">-${money(d.refunds)}</td></tr>
+    <tr class="b"><td>Net</td><td class="r">${money(d.sales - d.refunds)}</td></tr><tr><td>VAT</td><td class="r">${money(d.vat)}</td></tr></table>
+  </div>`;
 }
 
 function bindForm(form, keys, after) {
@@ -437,6 +512,7 @@ async function data(el) {
     } catch (err) { toast(err.message || 'Could not read that file', 'err'); }
   };
   $('#d-wipe', el).onclick = async () => {
+    if (isVatShop() || (await fiscalState()).on) return toast('VAT records must be kept, so this is turned off for VAT-registered shops.', 'err');
     const t = await promptBox('Type DELETE to erase all shop data on this device');
     if (t !== 'DELETE') return;
     if (!navigator.onLine) return toast('Connect to the internet so all your tills are cleared together', 'err');

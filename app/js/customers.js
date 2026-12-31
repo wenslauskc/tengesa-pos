@@ -63,6 +63,11 @@ export function editCustomer(c = null) {
         <label>Phone (for WhatsApp)<input class="input" name="phone" type="tel" placeholder="0771234567" value="${esc(c?.phone || '')}"></label>
         <label>Notes<input class="input" name="notes" placeholder="e.g. works at the mine, pays month-end" value="${esc(c?.notes || '')}"></label>
         <label>Credit limit (${esc(baseCur().code)}, optional)<input class="input" name="limit" type="number" step="0.01" min="0" value="${c?.limit ? (c.limit / 100).toFixed(2) : ''}"></label>
+        <details class="tax-more" ${c?.taxId || c?.vatNo ? 'open' : ''}><summary>Tax details (company buyers)</summary>
+          <div class="row"><label class="grow">TIN<input class="input" name="taxId" value="${esc(c?.taxId || '')}"></label>
+          <label class="grow">VAT number<input class="input" name="vatNo" value="${esc(c?.vatNo || '')}"></label></div>
+          <label>Address<input class="input" name="address" value="${esc(c?.address || '')}"></label>
+        </details>
       </form>
       <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button></div>`,
     { onClose: () => resolve(saved) });
@@ -72,7 +77,7 @@ export function editCustomer(c = null) {
       const name = f.name.value.trim();
       if (!name) return toast('Name is required', 'err');
       const obj = c || { id: uid('cu'), balance: 0, createdAt: Date.now() };
-      Object.assign(obj, { name, phone: f.phone.value.trim(), notes: f.notes.value.trim(), limit: toCents(f.limit.value) || 0 });
+      Object.assign(obj, { name, phone: f.phone.value.trim(), notes: f.notes.value.trim(), limit: toCents(f.limit.value) || 0, taxId: f.taxId.value.trim(), vatNo: f.vatNo.value.trim(), address: f.address.value.trim() });
       await db.put('customers', obj);
       if (!c) { S.customers.push(obj); S.customers.sort((a, b) => a.name.localeCompare(b.name)); }
       saved = obj;

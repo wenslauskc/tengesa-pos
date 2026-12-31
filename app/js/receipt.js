@@ -1,12 +1,36 @@
 import { S, money, moneyIn, lineTotal, cur, shopLogo } from './state.js';
+import { isVatShop, verifyCode } from './fiscal.js';
 import { esc, fmtDateTime, whatsappLink } from './util.js';
 import { PAYMENT_METHODS } from './templates.js';
 
 const methodLabel = (id) => (PAYMENT_METHODS.find((m) => m.id === id) || { label: id }).label;
 const qtyStr = (q) => (Number.isInteger(q) ? String(q) : q.toFixed(3).replace(/0+$/, ''));
 
-export function receiptHTML(sale) {
+// VAT lines for a sale: "VAT 15.5% on $10.00  $1.34", "Zero-rated  $4.00", "Exempt  $2.00"
+function vatRows(doc) {
+  const v = doc.vat;
+  if (!v) return doc.tax ? `<tr><td>VAT ${doc.vatRate ?? S.settings.taxRate}%</td><td class="r">${money(doc.tax)}</td></tr>` : '';
+  const rate = doc.vatRate ?? S.settings.taxRate;
+  return [
+    v.std ? `<tr><td>VAT ${rate}% on ${money(v.std.net)}</td><td class="r">${money(v.std.tax)}</td></tr>` : '',
+    v.zero ? `<tr><td>Zero-rated</td><td class="r">${money(v.zero.net)}</td></tr>` : '',
+    v.exempt ? `<tr><td>Exempt</td><td class="r">${money(v.exempt.net)}</td></tr>` : '',
+  ].join('');
+}
+function fiscalBlock(r) {
+  if (!r) return '';
+  return `<div class="hr"></div>
+    <div class="c tiny">Fiscal day ${r.dayNo} · No. ${r.counter} · ${r.globalNo}</div>
+    <div class="c tiny">Device ${esc(r.deviceId)}</div>
+    <div class="c tiny">Verification ${verifyCode(r)}</div>`;
+}
+
+export function receiptHTML(sale, { credit = false } = {}) {
   const st = S.settings;
+  const cn = credit && sale.creditNote;
+  const vatShop = isVatShop();
+  const title = cn ? 'CREDIT NOTE' : vatShop ? 'TAX INVOICE' : '';
+  const b = sale.buyer;
   const lines = sale.lines.map((l) => `
     <tr><td colspan="2">${esc(l.name)}</td></tr>
     <tr><td>${qtyStr(l.qty)} ${l.unit && l.unit !== 'each' ? esc(l.unit) : 'x'} ${money(l.price)}${l.disc ? ` <small>(-${money(l.disc)})</small>` : ''}</td><td class="r">${money(lineTotal(l))}</td></tr>`).join('');
@@ -23,24 +47,27 @@ export function receiptHTML(sale) {
     ${st.taxId ? `<div class="c">BP/TIN: ${esc(st.taxId)}</div>` : ''}
     ${st.vatNo ? `<div class="c">VAT No: ${esc(st.vatNo)}</div>` : ''}
     <div class="hr"></div>
-    <div>Receipt: <b>${esc(sale.no)}</b>${sale.status === 'refunded' ? ' <b>(REFUNDED)</b>' : ''}</div>
-    <div>${fmtDateTime(sale.ts)}</div>
+    ${title ? `<div class="c b">${title}</div>` : ''}
+    ${cn ? `<div>Credit note: <b>${esc(cn.no)}</b></div><div>For receipt: ${esc(sale.no)} (${fmtDateTime(sale.ts)})</div><div>${fmtDateTime(cn.ts)}</div>${cn.reason ? `<div>Reason: ${esc(cn.reason)}</div>` : ''}`
+    : `<div>${vatShop ? 'Invoice' : 'Receipt'}: <b>${esc(sale.no)}</b>${sale.status === 'refunded' ? ' <b>(REFUNDED)</b>' : ''}</div><div>${fmtDateTime(sale.ts)}</div>`}
     <div>Served by: ${esc(sale.userName)}</div>
-    ${sale.customerName ? `<div>Customer: ${esc(sale.customerName)}</div>` : ''}
+    ${b ? `<div>Buyer: ${esc(b.name)}</div>${b.address ? `<div>${esc(b.address)}</div>` : ''}${b.taxId ? `<div>Buyer TIN: ${esc(b.taxId)}</div>` : ''}${b.vatNo ? `<div>Buyer VAT: ${esc(b.vatNo)}</div>` : ''}`
+    : sale.customerName ? `<div>Customer: ${esc(sale.customerName)}</div>` : ''}
     <div class="hr"></div>
     <table>${lines}</table>
     <div class="hr"></div>
     <table>
       ${sale.discount ? `<tr><td>Subtotal</td><td class="r">${money(sale.subtotal)}</td></tr><tr><td>Discount</td><td class="r">-${money(sale.discount)}</td></tr>` : ''}
-      ${sale.tax ? `<tr><td>VAT ${S.settings.taxRate}%${S.settings.taxInclusive ? ' (incl.)' : ''}</td><td class="r">${money(sale.tax)}</td></tr>` : ''}
-      <tr class="b big"><td>TOTAL</td><td class="r">${money(sale.total)}</td></tr>
+      ${vatRows(sale)}
+      <tr class="b big"><td>${cn ? 'CREDIT' : 'TOTAL'}</td><td class="r">${cn ? '-' : ''}${money(sale.total)}</td></tr>
     </table>
-    ${alt}
+    ${cn ? '' : `${alt}
     <div class="hr"></div>
     <table>${pays}
       ${sale.change && sale.change.amount ? `<tr><td>Change</td><td class="r">${moneyIn(sale.change.amount, sale.change.currency)}</td></tr>` : ''}
       ${sale.changeToCredit ? `<tr><td>Change kept as credit</td><td class="r">${money(sale.changeToCredit)}</td></tr>` : ''}
-    </table>
+    </table>`}
+    ${fiscalBlock(cn ? cn.fiscal : sale.fiscal)}
     <div class="hr"></div>
     <div class="c">${esc(st.receiptFooter || '')}</div>
     <div class="c tiny">Powered by Tengesa POS</div>

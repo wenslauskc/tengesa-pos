@@ -698,3 +698,24 @@ input[type=number] { -moz-appearance: textfield; }
 [data-theme="calm"] .change-big { background: #fafafa; color: var(--ink); border: 1px solid var(--line); }
 [data-theme="calm"] .change-big span { color: var(--muted); }
 @media (max-width: 899px) { .keypad { padding-top: 0; } .kp-display { padding-top: .4rem; } .catalog.kp-mode .mode-seg { width: 100%; } .catalog.kp-mode .mode-seg button { flex: 1; } }
+
+/* ---------------------------------------------------------------- VAT + ZIMRA */
+.checklist { display: grid; gap: .45rem; margin: .2rem 0 .9rem; }
+.checklist > div { display: flex; align-items: center; gap: .55rem; }
+.checklist b { margin-left: auto; font-weight: 650; }
+.checklist .ico { width: 19px; height: 19px; } .checklist .green { color: #16a34a; } .checklist .amber { color: #d97706; }
+.fz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; margin: .9rem 0; }
+.fz-grid > div { border: 1px solid var(--line); border-radius: 14px; padding: .7rem .85rem; display: flex; flex-direction: column; gap: .1rem; }
+.fz-grid b { font-size: 1.45rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fz-grid .tag { align-self: flex-start; }
+.tax-more { border-top: 1px solid var(--line); padding-top: .6rem; }
+.tax-more summary { cursor: pointer; font-weight: 650; color: var(--ink-2); font-size: .92rem; margin-bottom: .5rem; }
+.vat-fields { display: flex; flex-direction: column; gap: .8rem; }
+.table-wrap.flat { box-shadow: none; border: 1px solid var(--line); }
+.table tfoot td { font-weight: 800; border-top: 1.5px solid var(--line-2); padding: .75rem .9rem; }
+.vatdoc h2 { margin-bottom: .6rem; }
+.vatdoc .vt { width: 100%; border-collapse: collapse; margin: .8rem 0; }
+.vatdoc .vt th, .vatdoc .vt td { border-bottom: 1px solid #ddd; padding: 6px 8px; text-align: right; }
+.vatdoc .vt th:first-child, .vatdoc .vt td:first-child { text-align: left; }
+.vatdoc .vt.sum { width: 60%; margin-left: auto; }
+.page-head .actions input[type="month"], .page-head .actions input[type="date"] { width: auto; min-height: 44px; }

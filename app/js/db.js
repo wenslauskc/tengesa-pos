@@ -5,7 +5,7 @@ export const STORES = ['products', 'sales', 'customers', 'custTx', 'expenses', '
 // Shared between the shop's tills. 'held' (parked sales) and most of 'kv' stay on this device.
 export const SYNCED = ['products', 'sales', 'customers', 'custTx', 'expenses', 'stockMoves', 'users', 'cashups', 'quotes', 'kv'];
 const DEV_STAMPED = new Set(['sales', 'custTx', 'expenses', 'cashups', 'stockMoves']); // which till made it
-const LOCAL_KV = ['license', 'device', 'shopId', 'clockMax', 'deviceKey', 'syncEpoch', 'syncCursor', 'syncInit', 'lastBackup', 'seq', 'lockReason', 'lockMessage', 'serverInfo', 'shopInfo', 'ratesUpdated', 'lastStockTake', 'qseq'];
+const LOCAL_KV = ['license', 'device', 'shopId', 'clockMax', 'deviceKey', 'syncEpoch', 'syncCursor', 'syncInit', 'lastBackup', 'seq', 'lockReason', 'lockMessage', 'serverInfo', 'shopInfo', 'ratesUpdated', 'lastStockTake', 'qseq', 'fiscal'];
 const isSynced = (store, obj) => (store === 'kv' ? obj && obj.k === 'settings' : SYNCED.includes(store));
 let thisDevice = null;
 export const setDevice = (d) => { thisDevice = d; };

@@ -3,6 +3,7 @@ import {
   S, newCart, cartTotals, lineTotal, money, moneyIn, moneyAll, convert, toBase, curs, cur, baseCur,
   productById, customerById, can, categories, catColor, isLow,
 } from './state.js';
+import { fiscalise } from './fiscal.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtNum, fmtTime, safeImg } from './util.js';
 import { PAYMENT_METHODS } from './templates.js';
 import { receiptHTML, printReceipt, whatsappReceipt, qtyStr } from './receipt.js';
@@ -160,7 +161,7 @@ export function addToCart(p, qty = 1) {
   }
   const line = S.cart.lines.find((l) => l.pid === p.id && !l.disc && l.price === p.price);
   if (line) line.qty = Math.round((line.qty + qty) * 1000) / 1000;
-  else S.cart.lines.push({ key: uid(), pid: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty, unit: p.unit || 'each', disc: 0 });
+  else S.cart.lines.push({ key: uid(), pid: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty, unit: p.unit || 'each', disc: 0, vat: p.vat || 'std' });
   if (navigator.vibrate) navigator.vibrate(15);
   drawCart(p.id);
 }
@@ -494,11 +495,15 @@ async function completeSale(t, st) {
     customerId: cust ? cust.id : null, customerName: cust ? cust.name : '',
     lines: S.cart.lines.map(({ key, ...l }) => l),
     subtotal: t.subtotal, discount: t.discount, tax: t.tax, total: t.total, payments: st.payments,
+    vat: t.vat, vatRate: Number(S.settings.taxRate) || 0, vatIncl: !!S.settings.taxInclusive,
+    buyer: cust && (cust.taxId || cust.vatNo || cust.address) ? { name: cust.name, taxId: cust.taxId || '', vatNo: cust.vatNo || '', address: cust.address || '' } : undefined,
     change: changeBase && !st.changeToCredit ? { currency: st.changeCur, amount: convert(changeBase, st.changeCur), base: changeBase } : null,
     changeToCredit: changeBase && st.changeToCredit ? changeBase : 0,
     status: 'done', note: S.cart.note || '', quoteId: S.cart.quoteId || undefined,
     approvals: (S.cart.approvals || []).map(({ action, by, ts }) => ({ action, by, ts })),
   };
+  const fr = await fiscalise(sale, 'sale');
+  if (fr) sale.fiscal = fr;
   const touched = [];
   const moves = [];
   for (const l of sale.lines) {

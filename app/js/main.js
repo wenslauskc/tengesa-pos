@@ -14,6 +14,7 @@ import { renderQuotes } from './quotes.js';
 import { renderProducts, renderStock } from './inventory.js';
 import { renderCustomers } from './customers.js';
 import { renderReports } from './reports.js';
+import { renderVat } from './vat.js';
 import { renderSettings, setLicense, setSync, editUser, hashPin, payFlow, voucherFlow, doBackup, subscriptionCard } from './settings.js';
 
 const app = document.getElementById('app');
@@ -28,6 +29,7 @@ const NAV = [
   { id: 'stock', label: 'Stock', icon: '<i data-i="warehouse"></i>', perm: 'stock', group: 'office', render: renderStock },
   { id: 'expenses', label: 'Expenses', icon: '<i data-i="wallet"></i>', perm: 'expenses', group: 'office', render: renderExpenses },
   { id: 'reports', label: 'Reports', icon: '<i data-i="chart-column"></i>', perm: 'reports', group: 'office', render: renderReports },
+  { id: 'vat', label: 'VAT', icon: '<i data-i="file-text"></i>', perm: 'reports', group: 'hidden', render: renderVat },
   { id: 'settings', label: 'Settings', icon: '<i data-i="settings"></i>', perm: 'settings', group: 'office', render: renderSettings },
 ];
 const GROUP_TITLE = { till: 'Till', office: 'Back office' };
@@ -432,7 +434,8 @@ function renderShell() {
   document.onkeydown = sellKeyHandler;
   const items = navItems();
   const office = isBackOffice();
-  const mobileMain = items.slice(0, 4);
+  const shown = items.filter((n) => n.group !== 'hidden');
+  const mobileMain = shown.slice(0, 4);
   const sideClosed = localStorage.getItem('tengesa-side') === 'closed';
   app.innerHTML = `<div class="shell${sideClosed ? ' side-closed' : ''}">
     <header class="top">
@@ -451,7 +454,7 @@ function renderShell() {
     </nav>
     <main id="main"></main>
     <nav class="bottom">${mobileMain.map((n) => `<a href="#${n.id}" data-nav="${n.id}"><span>${n.icon}</span>${n.label}</a>`).join('')}
-      ${items.length > 4 ? '<a href="#" id="more-btn"><span><i data-i="menu"></i></span>More</a>' : ''}</nav>
+      ${shown.length > 4 ? '<a href="#" id="more-btn"><span><i data-i="menu"></i></span>More</a>' : ''}</nav>
   </div>`;
   $('#user-btn', app).onclick = userMenu;
   $('#side-user', app).onclick = userMenu;
@@ -461,7 +464,7 @@ function renderShell() {
   const more = $('#more-btn', app);
   if (more) more.onclick = (e) => {
     e.preventDefault();
-    const m = modal(`<div class="modal-head"><h3>Menu</h3></div><div class="modal-body more-grid">${items.slice(4).map((n) => `<a href="#${n.id}" class="more-item" data-close><span>${n.icon}</span>${n.label}</a>`).join('')}</div>`);
+    const m = modal(`<div class="modal-head"><h3>Menu</h3></div><div class="modal-body more-grid">${shown.slice(4).map((n) => `<a href="#${n.id}" class="more-item" data-close><span>${n.icon}</span>${n.label}</a>`).join('')}</div>`);
     $$('a', m.el).forEach((a) => a.addEventListener('click', () => m.close()));
   };
   const want = location.hash.slice(1);
@@ -472,7 +475,7 @@ function renderShell() {
 function navigate(id, keepScroll = false) {
   const item = navItems().find((n) => n.id === id) || navItems()[0];
   S.view = item.id;
-  $$('[data-nav]', app).forEach((a) => a.classList.toggle('on', a.dataset.nav === item.id));
+  $$('[data-nav]', app).forEach((a) => a.classList.toggle('on', a.dataset.nav === (item.id === 'vat' ? 'reports' : item.id)));
   const main = $('#main', app);
   const pt = $('#page-title', app);
   if (pt) pt.textContent = item.id === 'home' ? S.settings.bizName : item.label;

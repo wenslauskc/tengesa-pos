@@ -1,6 +1,7 @@
 import { approve } from './approve.js';
 import * as db from './db.js';
 import { S, money, moneyIn, curs, cur, baseCur, toBase, productById, customerById, can } from './state.js';
+import { fiscalise } from './fiscal.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, toCents, fmtDate, fmtTime, fmtDateTime, startOfDay, isoDay, DAY } from './util.js';
 import { PAYMENT_METHODS, EXPENSE_CATEGORIES } from './templates.js';
 import { receiptHTML, printReceipt, printHTML, whatsappReceipt, methodLabel } from './receipt.js';
@@ -53,11 +54,14 @@ export function saleDetail(sale, refresh) {
     </div>
     <div class="modal-foot wrap">
       <button class="btn" data-print><i data-i="printer"></i>Print</button><button class="btn wa" data-wa>WhatsApp</button>
+      ${sale.creditNote ? '<button class="btn" data-cn><i data-i="file-text"></i>Credit note</button>' : ''}
       <span class="spacer"></span>
       ${sale.status === 'done' ? `<button class="btn danger" data-refund>${can('refund') ? '' : '<i data-i="lock-keyhole"></i>'}<i data-i="undo-2"></i>Refund</button>` : ''}
     </div>`);
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
+  const cnb = $('[data-cn]', m.el);
+  if (cnb) cnb.onclick = () => printHTML(receiptHTML(sale, { credit: true }));
   const r = $('[data-refund]', m.el);
   if (r) r.onclick = async () => {
     const reason = prompt('Reason for refund (e.g. faulty item, wrong item):');
@@ -88,6 +92,10 @@ async function refundSale(sale, reason) {
   for (const p of sale.payments) if (p.method === 'cash') cash[p.currency] = (cash[p.currency] || 0) + p.amount;
   if (sale.change) cash[sale.change.currency] = (cash[sale.change.currency] || 0) - sale.change.amount;
   Object.assign(sale, { status: 'refunded', refundedAt: ts, refundBy: S.user.name, refundReason: reason || '', refundCash: cash });
+  // A refund is a credit note against the original receipt (it reverses the VAT in the month of the refund).
+  sale.creditNote = { no: 'CN-' + sale.no, ts, total: sale.total, tax: sale.tax || 0, vat: sale.vat, vatRate: sale.vatRate, reason: reason || '' };
+  const fr = await fiscalise(sale.creditNote, 'credit');
+  if (fr) sale.creditNote.fiscal = fr;
   const cust = customerById(sale.customerId);
   const ctx = [];
   if (cust) {
@@ -152,19 +160,36 @@ export function addExpense(done) {
       <label>Paid with<select class="input" name="method">${PAYMENT_METHODS.filter((p) => !['account', 'storecredit'].includes(p.id)).map((p) => `<option value="${p.id}">${esc(p.label)}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="till" checked> Cash taken from the till (affects cash-up)</label>
       <label>Note<input class="input" name="note" placeholder="e.g. transport to Mbare"></label>
+      ${Number(S.settings.taxRate) > 0 ? `<label class="check"><input type="checkbox" name="hasVat"> VAT invoice from supplier</label>
+      <div class="vat-fields" hidden>
+        <div class="row"><label class="grow">VAT on the invoice<input class="input" name="vat" type="number" step="0.01" min="0" inputmode="decimal"></label>
+        <label class="grow">Supplier VAT no.<input class="input" name="supVat"></label></div>
+        <label>Supplier<input class="input" name="supplier"></label>
+      </div>` : ''}
       <label>Date<input class="input" name="date" type="date" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}"></label>
     </form>
     <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button></div>`);
   const f = $('form', m.el);
+  const r = (Number(S.settings.taxRate) || 0) / 100;
+  if (f.hasVat) {
+    const vf = $('.vat-fields', m.el);
+    const guess = () => { const a = toCents(f.amt.value); if (a > 0) f.vat.value = ((a - Math.round(a / (1 + r))) / 100).toFixed(2); };
+    f.hasVat.onchange = () => { vf.hidden = !f.hasVat.checked; if (f.hasVat.checked && !f.vat.value) guess(); };
+    f.amt.addEventListener('input', () => { if (f.hasVat.checked && !f.vat.dataset.touched) guess(); });
+    f.vat.addEventListener('input', () => { f.vat.dataset.touched = '1'; });
+  }
   const go = async (e) => {
     e && e.preventDefault();
     const curAmount = toCents(f.amt.value);
     if (curAmount <= 0) return toast('Enter the amount', 'err');
+    const vatCur = f.hasVat && f.hasVat.checked ? toCents(f.vat.value) : 0;
+    if (vatCur > curAmount) return toast('VAT cannot be more than the amount', 'err');
     const isToday = f.date.value === isoDay(Date.now());
     const ts = isToday ? Date.now() : new Date(f.date.value + 'T12:00:00').getTime();
     await db.put('expenses', {
       id: uid('e'), ts, category: f.cat.value, currency: f.cur.value, curAmount, amount: toBase(curAmount, f.cur.value),
       method: f.method.value, fromTill: f.till.checked && f.method.value === 'cash', note: f.note.value.trim(), userName: S.user.name,
+      ...(vatCur ? { vat: toBase(vatCur, f.cur.value), curVat: vatCur, supplier: f.supplier.value.trim(), supplierVat: f.supVat.value.trim() } : {}),
     });
     m.close();
     toast('Expense saved');
