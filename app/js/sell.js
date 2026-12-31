@@ -149,7 +149,7 @@ function drawCart(flashPid) {
   const t = cartTotals();
   const c = customerById(S.cart.customerId);
   const fab = $('#cart-fab', root);
-  fab.innerHTML = S.cart.lines.length ? `<span class="fab-count">${qtyStr(Math.round(t.items * 1000) / 1000)}</span><span>View sale</span><b>${money(t.total)}</b><i data-i="arrow-right"></i>` : '<i data-i="shopping-cart"></i><span>Tap a product to start a sale</span>';
+  fab.innerHTML = S.cart.lines.length ? `<span class="fab-count">${qtyStr(Math.round(t.items * 1000) / 1000)}</span><span>View sale</span><b>${money(t.total)}</b><i data-i="arrow-right"></i>` : '<i data-i="shopping-cart"></i><span>No items yet</span>';
   if (flashPid) { fab.classList.remove('bump'); void fab.offsetWidth; fab.classList.add('bump'); }
   fab.classList.toggle('has', S.cart.lines.length > 0);
   $('#cart', root).innerHTML = `
@@ -169,8 +169,7 @@ function drawCart(flashPid) {
             <button data-dec>−</button><span data-qty>${qtyStr(l.qty)}</span><button data-inc>+</button>
           </div>
           <div class="line-total">${money(lineTotal(l))}</div>
-        </div>`).join('') : `<div class="cart-empty"><div class="ce-ico"><i data-i="shopping-cart"></i></div><b>No items yet</b>
-          <ol><li><span>1</span>Tap a product (or scan it)</li><li><span>2</span>Tap the green <b>Charge</b> button</li><li><span>3</span>Take the money</li></ol></div>`}
+        </div>`).join('') : `<div class="cart-empty"><div class="ce-ico"><i data-i="shopping-cart"></i></div><b>No items yet</b></div>`}
     </div>
     <div class="cart-foot">
       <div class="tot-row"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>

@@ -306,6 +306,28 @@ const api = {
     return { ok: true, code, expiresInMinutes: 15 };
   },
 
+  // A till proves it belongs to the shop (secret key) and gives the one-time code from support.
+  'POST /api/pin-reset': async (req) => {
+    if (!rateLimit('pinreset:' + clientIp(req), 10, 600000)) return [429, { error: 'Too many attempts. Wait 10 minutes.' }];
+    const b = await readJson(req);
+    const shop = deviceAuth(b);
+    if (!shop) return [401, { error: 'This till could not prove it belongs to the shop. Connect to the internet and try again.' }];
+    const r = shop.pinReset;
+    if (!r || r.exp < now()) return [400, { error: 'There is no reset code waiting for this shop (or it expired). Ask support for a new one.' }];
+    const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const a = Buffer.from(r.hash), e = Buffer.from(sha(code));
+    if (a.length !== e.length || !crypto.timingSafeEqual(a, e)) {
+      r.tries = (r.tries || 0) + 1;
+      if (r.tries >= 5) delete shop.pinReset; // too many wrong tries: the code is cancelled
+      store.save();
+      return [400, { error: shop.pinReset ? `Wrong code. ${5 - r.tries} tries left.` : 'Wrong code too many times. Ask support for a new code.' }];
+    }
+    delete shop.pinReset;
+    store.save();
+    console.log(`[pin] PIN reset used by ${shop.id} on ${clean(b.deviceId, 64)}`);
+    return { ok: true };
+  },
+
   'POST /api/link-device': async (req) => {
     if (!rateLimit('link:' + clientIp(req), 10, 600000)) return [429, { error: 'Too many attempts. Wait 10 minutes.' }];
     const b = await readJson(req);
@@ -447,7 +469,7 @@ function adminShopRow(s) {
   const pays = Object.values(db.payments).filter((p) => p.shopId === s.id && p.status === 'paid');
   return {
     ...s, state: shopState(s), planName: planOf(s).name, deviceLimitEff: deviceLimit(s),
-    devicesActive: activeDevices(s).length, totalPaid: pays.reduce((a, p) => a + (p.amount || 0), 0), linkCode: undefined,
+    devicesActive: activeDevices(s).length, totalPaid: pays.reduce((a, p) => a + (p.amount || 0), 0), linkCode: undefined, pinReset: undefined, pinResetWaiting: !!(s.pinReset && s.pinReset.exp > now()),
     synced: sync.stats(s.id),
     devices: Object.fromEntries(Object.entries(s.devices).map(([k, d]) => [k, { ...d, keyHash: undefined }])),
   };
@@ -560,6 +582,14 @@ const admin = {
         if (!s.devices[did]) s.devices[did] = { name: 'Offline device', firstSeen: now(), lastSeen: 0, revoked: false };
         store.save();
         return { ok: true, license: `${s.id}~${did}~${issueToken(s, did, { offline: true })}` };
+      }
+      case 'pinResetCode': { // the owner forgot their PIN: a one-time code, valid 24 hours, that only this shop's tills can use
+        const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        const raw = Array.from({ length: 8 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+        s.pinReset = { hash: sha(raw), exp: now() + DAY, tries: 0 };
+        store.save();
+        console.log(`[admin] PIN reset code made for ${s.id}`);
+        return { ok: true, code: raw.slice(0, 4) + '-' + raw.slice(4), expiresHours: 24 };
       }
       case 'notes':
         s.notes = clean(b.notes, 2000);

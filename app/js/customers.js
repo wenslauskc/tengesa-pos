@@ -13,7 +13,7 @@ export function renderCustomers(el) {
   const totalOwed = owing.reduce((a, c) => a + c.balance, 0);
   const totalCredit = S.customers.filter((c) => c.balance < 0).reduce((a, c) => a - c.balance, 0);
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">Your customers, who owes you money and how much.</p>
+    <div class="page-head">
       <div class="actions"><button class="btn primary" id="c-add">+ New customer</button></div></div>
     <div class="cards">
       <div class="card stat"><div class="muted">Customers</div><div class="stat-v">${S.customers.length}</div></div>
@@ -100,7 +100,7 @@ export function pickCustomer(currentId) {
       const list = S.customers.filter((c) => !s || c.name.toLowerCase().includes(s) || (c.phone || '').includes(s)).slice(0, 50);
       $('#pc-list', m.el).innerHTML = list.map((c) => `<button class="list-row pick ${c.id === currentId ? 'on' : ''}" data-id="${c.id}">
         <span class="grow"><b>${esc(c.name)}</b> <span class="muted small">${esc(c.phone || '')}</span></span>${balanceTag(c.balance)}</button>`).join('')
-        || '<div class="empty small">No customers. Tap “+ New”.</div>';
+        || '<div class="empty small">No customers yet.</div>';
       $$('[data-id]', m.el).forEach((b) => b.onclick = () => { result = b.dataset.id; m.close(); });
     };
     $('#pc-q', m.el).oninput = draw;
@@ -141,7 +141,6 @@ export async function customerDetail(id) {
       <div class="list">${txs.length ? txs.slice(0, 100).map((t) => `
         <div class="list-row"><div class="grow">${esc(t.note || t.type)}<div class="muted small">${fmtDateTime(t.ts)} · ${esc(t.userName || '')}</div></div>
         <b class="${t.amount > 0 ? 'red' : 'green'}">${t.amount > 0 ? '+' : '−'}${money(Math.abs(t.amount))}</b></div>`).join('') : '<div class="muted small">No account activity yet.</div>'}</div>
-      <p class="muted small">+ adds to what they owe · − reduces it (payments, credit)</p>
     </div>`, { wide: true });
   const refresh = () => { m.close(); customerDetail(id); if (root && root.isConnected) renderCustomers(root); };
   $('[data-pay]', m.el).onclick = async () => { if (await receivePayment(c)) refresh(); };
@@ -162,7 +161,7 @@ function receivePayment(c) {
     let ok = false;
     const m = modal(`<div class="modal-head"><h3>Payment from ${esc(c.name)}</h3></div>
       <form class="modal-body form">
-        ${c.balance > 0 ? `<p>Owes <b>${money(c.balance)}</b></p>` : '<p class="muted">No debt. A payment will be kept as store credit (deposit / lay-by).</p>'}
+        ${c.balance > 0 ? `<p>Owes <b>${money(c.balance)}</b></p>` : '<p class="muted">No debt. Payment becomes store credit.</p>'}
         <div class="row">
           <label class="grow">Amount<input class="input big" name="amt" type="number" step="0.01" min="0" required autofocus value="${c.balance > 0 ? (c.balance / 100).toFixed(2) : ''}"></label>
           <label>Currency<select class="input big" name="cur">${curs().map((x) => `<option>${esc(x.code)}</option>`).join('')}</select></label>

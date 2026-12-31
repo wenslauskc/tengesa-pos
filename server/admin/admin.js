@@ -172,6 +172,11 @@ async function openShop(id) {
         ${wa ? `<a class="btn s go" href="https://wa.me/${wa}" target="_blank" rel="noopener">${I('message-circle')}WhatsApp</a>` : ''}</div>
         ${x.usage && x.usage.at ? `<p class="mu sm" style="margin:.7rem 0 0">${x.usage.products} products · ${x.usage.salesToday} sales today · ${x.usage.sales30} sales in 30 days</p>` : ''}
       </div>
+      <div class="card"><h3>${I('key-round')}Owner forgot their PIN</h3>
+        <p class="mu sm" style="margin:0 0 .7rem">Make a one-time code (valid 24 hours) and send it to the owner. On the till they tap <b>Forgot PIN?</b>, enter the code and choose a new PIN. Their data is not touched. Check it's really the owner first: phone them on ${esc(x.phone || 'their number')}.</p>
+        <div class="row"><button class="btn s" id="pinr">${I('key-round')}Make a reset code</button>${x.pinResetWaiting ? '<span class="pill t-grace">A code is waiting</span>' : ''}</div>
+        <div id="pinout"></div>
+      </div>
       <div class="card"><h3>${I('banknote')}Record a payment</h3>
         <div class="grid g3"><label class="f">Months<select class="in" id="em">${[1, 2, 3, 6, 12].map((n) => `<option>${n}</option>`).join('')}</select></label>
           <label class="f">Plan<select class="in" id="ep">${plans.map(([k, p]) => `<option value="${k}" ${k === x.plan ? 'selected' : ''}>${esc(p.name)} $${p.price}</option>`).join('')}</select></label>
@@ -216,6 +221,13 @@ async function openShop(id) {
     await act(id, 'delete'); shops = shops.filter((s) => s.id !== id); closeDrawer(); rows(); toast('Shop deleted');
   });
   const showLic = (lic) => { $('#offout', d).innerHTML = `<p class="sm">Send this to the shop on WhatsApp or SMS. They paste it under “Paste license”. Valid until paid-until plus grace days.</p><textarea class="in mono" readonly>${esc(lic)}</textarea><div class="row" style="margin-top:.5rem"><button class="btn s" id="cp">${I('copy')}Copy</button></div>`; $('#cp', d).onclick = () => { navigator.clipboard.writeText(lic); toast('Copied'); }; $('#offout', d).scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  on('#pinr', async () => {
+    if (!(await ask({ title: `PIN reset code for ${x.name}?`, text: 'Anyone with this code and one of their tills can set a new owner PIN. Only send it to the real owner.', ok: 'Make code', iconName: 'key-round' }))) return;
+    const r = await act(id, 'pinResetCode');
+    const msg = `Your Tengesa POS PIN reset code is ${r.code} (valid 24 hours). On the till: tap "Forgot PIN?", choose "I have a code from support", type the code and pick a new PIN.`;
+    $('#pinout', d).innerHTML = `<div class="bigcode">${esc(r.code)}</div><div class="row">${wa ? `<a class="btn s go" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}">${I('message-circle')}Send on WhatsApp</a>` : ''}<button class="btn s" id="pincp">${I('copy')}Copy message</button></div>`;
+    $('#pincp', d).onclick = () => { navigator.clipboard.writeText(msg); toast('Copied'); };
+  });
   on('#offnew', async () => { const did = $('#newdid', d).value.trim().toUpperCase(); if (!did) return toast('Enter the Device ID', true); const r = await act(id, 'offlineLicense', { deviceId: did }); showLic(r.license); });
   $$('[data-revoke]', d).forEach((b) => b.onclick = async () => { if (await ask({ title: 'Log out this till?', text: 'It locks now and stops syncing. You can allow it again later.', ok: 'Log out', danger: true, iconName: 'log-out' })) { await act(id, 'revokeDevice', { deviceId: b.dataset.revoke }); toast('Till logged out'); reopen(); } });
   $$('[data-restore]', d).forEach((b) => b.onclick = async () => { await act(id, 'restoreDevice', { deviceId: b.dataset.restore }); toast('Till allowed again'); reopen(); });

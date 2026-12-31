@@ -44,7 +44,6 @@ export async function quoteFromCart(onSaved) {
   let custId = c ? c.id : null;
   const m = modal(`<div class="modal-head"><h3><i data-i="file-text"></i>Make a quotation</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <form class="modal-body form">
-      <p class="muted small" style="margin:0">A quotation is a price offer. It does <b>not</b> take stock or money. When the customer agrees, open it from <b>Quotes</b> and tap <b>Turn into sale</b>.</p>
       <div class="row"><label class="grow">Customer or company name *<input class="input" name="name" required value="${esc(c ? c.name : '')}" placeholder="e.g. Sable Press" autofocus></label>
         <label><span>&nbsp;</span><button type="button" class="btn" id="q-pick"><i data-i="users"></i>Pick a customer</button></label></div>
       <div class="row">
@@ -279,13 +278,13 @@ export async function renderQuotes(el) {
   const rate = decided.length ? Math.round((by('sold').length / decided.length) * 100) : null;
   const soon = open.filter((q) => q.validUntil - t < 2 * DAY);
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">Price offers for customers. They don't take stock or money until you turn them into a sale.</p>
+    <div class="page-head">
       <div class="actions"><button class="btn primary" id="q-new"><i data-i="file-plus"></i>New quotation</button></div></div>
     <div class="cards">
       <div class="card stat"><div class="muted">Open quotes</div><div class="stat-v">${open.length}</div><div class="muted small">worth ${money(open.reduce((a, q) => a + q.total, 0))}</div></div>
-      <div class="card stat"><div class="muted">Won this month</div><div class="stat-v">${money(wonMonth.reduce((a, q) => a + q.total, 0))}</div><div class="muted small">${wonMonth.length} quote(s) turned into sales</div></div>
-      <div class="card stat"><div class="muted">Win rate</div><div class="stat-v">${rate === null ? '—' : rate + '%'}</div><div class="muted small">of quotes that ended</div></div>
-      <div class="card stat"><div class="muted">Expiring soon</div><div class="stat-v ${soon.length ? 'amber' : ''}">${soon.length}</div><div class="muted small">in the next 2 days: follow up</div></div>
+      <div class="card stat"><div class="muted">Won this month</div><div class="stat-v">${money(wonMonth.reduce((a, q) => a + q.total, 0))}</div><div class="muted small">${wonMonth.length} quote(s)</div></div>
+      <div class="card stat"><div class="muted">Win rate</div><div class="stat-v">${rate === null ? '—' : rate + '%'}</div></div>
+      <div class="card stat"><div class="muted">Expiring soon</div><div class="stat-v ${soon.length ? 'amber' : ''}">${soon.length}</div><div class="muted small">next 2 days</div></div>
     </div>
     <div class="toolbar">
       <div class="seg wrap" id="q-f">${[['open', 'Open'], ['expired', 'Expired'], ['sold', 'Sold'], ['cancelled', 'Cancelled'], ['all', 'All']].map(([k, v]) => `<button class="${k === qFilter ? 'on' : ''}" data-f="${k}">${v} <small>${k === 'all' ? all.length : by(k).length}</small></button>`).join('')}</div>
@@ -305,7 +304,7 @@ export async function renderQuotes(el) {
         <td class="hide-sm">${fmtDate(q.validUntil)}${quoteStatus(q, t) === 'open' ? `<div class="muted small ${left <= 2 ? 'amber' : ''}">${left <= 1 ? 'last day' : left + ' days left'}</div>` : ''}</td>
         <td>${statusTag(q)}</td>
         <td class="r"><b>${money(q.total)}</b></td></tr>`;
-    }).join('') : `<tr><td colspan="6" class="empty">${all.length ? 'No quotations here.' : 'No quotations yet. Tap <b>New quotation</b>, add the items on the till, then tap <b>Quote</b>.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="6" class="empty">No quotations.</td></tr>`;
     $$('#q-rows tr[data-id]', el).forEach((r) => r.onclick = () => showQuote(all.find((q) => q.id === r.dataset.id), () => renderQuotes(el)));
   };
   $$('#q-f [data-f]', el).forEach((b) => b.onclick = () => { qFilter = b.dataset.f; renderQuotes(el); });

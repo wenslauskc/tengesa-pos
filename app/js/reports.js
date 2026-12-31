@@ -65,7 +65,7 @@ export async function renderReports(el) {
   const showProfit = S.user.role === 'owner' || S.user.role === 'manager';
 
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">See how your business is doing: sales, profit and what sells best.</p><div class="actions"><button class="btn" id="r-csv">Export sales CSV</button></div></div>
+    <div class="page-head"><div class="actions"><button class="btn" id="r-csv">Export sales CSV</button></div></div>
     <div class="toolbar">
       <div class="seg wrap">${[['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['custom', 'Custom']]
     .map(([k, v]) => `<button class="${period === k ? 'on' : ''}" data-p="${k}">${v}</button>`).join('')}</div>
@@ -89,8 +89,7 @@ export async function renderReports(el) {
       </div>
       <div>
         <div class="card"><h3>Money received by method</h3>
-          <div class="list">${Object.entries(methods).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="list-row"><span class="grow">${esc(methodLabel(k))}</span><b>${money(v)}</b></div>`).join('') || '<div class="muted">—</div>'}</div>
-          <p class="muted small">"On account" is credit given, not cash received.</p></div>
+          <div class="list">${Object.entries(methods).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="list-row"><span class="grow">${esc(methodLabel(k))}</span><b>${money(v)}</b></div>`).join('') || '<div class="muted">—</div>'}</div></div>
         <div class="card"><h3>By category</h3>
           <div class="list">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="list-row"><span class="grow">${esc(k)}</span><span class="bar-mini"><i style="width:${revenue ? Math.round((v / revenue) * 100) : 0}%"></i></span><b>${money(Math.round(v))}</b></div>`).join('') || '<div class="muted">—</div>'}</div></div>
         <div class="card"><h3>By cashier</h3>

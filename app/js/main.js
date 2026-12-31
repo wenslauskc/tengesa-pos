@@ -105,7 +105,7 @@ function renderSetup() {
     if (st.step === 1) {
       body = `<div class="hero-logo">T</div>
         <h1>Tengesa POS</h1>
-        <p class="lead">The simple till for every Zimbabwean business. Sell, track stock, manage debts and see your profit — even with no internet.</p>
+        <p class="lead">The simple till for every business. Works offline.</p>
         <ul class="ticks"><li>USD, ZiG & Rand, EcoCash, swipe — all in one sale</li><li>Works offline on your phone, tablet or laptop</li><li>Receipts on WhatsApp or a thermal printer</li><li>Know your profit every day</li></ul>
         <button class="btn primary big block" data-go="2">Start free trial <i data-i="arrow-right"></i></button>
         <div class="or">already registered?</div>
@@ -128,21 +128,19 @@ function renderSetup() {
     } else if (st.step === 4) {
       body = `<h2>Money & colours</h2>
         <form class="form" id="w-money">
-          <p class="muted">Prices are set in US dollars. Customers can also pay in ZiG or Rand at your rate — you can change rates any time.</p>
           <label>ZiG rate (1 USD = ? ZiG)<input class="input big" name="zig" type="number" step="any" value="${st.zig}"></label>
           <label class="check"><input type="checkbox" name="zar" ${st.zar ? 'checked' : ''}> Also accept South African Rand</label>
           <div class="field-label">Choose your colours</div>
           <div class="swatches">${Object.entries(THEMES).map(([k, t]) => `<button type="button" class="swatch ${k === st.theme ? 'on' : ''}" data-theme-pick="${k}" title="${t.label}" style="background:linear-gradient(135deg, ${t.side} 50%, ${t.brand} 50%)"></button>`).join('')}</div>
-          <label class="check"><input type="checkbox" name="samples" ${st.samples ? 'checked' : ''}> Add example products for a ${esc(BUSINESS_TYPES[st.type].label)} (you can edit or delete them)</label>
+          <label class="check"><input type="checkbox" name="samples" ${st.samples ? 'checked' : ''}> Add example products</label>
         </form>
         <div class="btn-row"><button class="btn" data-go="3"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" id="w-next4">Next <i data-i="arrow-right"></i></button></div>`;
     } else if (st.step === 5) {
       body = `<h2>Create your owner PIN</h2>
         <form class="form" id="w-pin">
-          <p class="muted">You will use this PIN to open the till. Staff get their own PINs later.</p>
           <label>PIN (4–6 numbers)<input class="input big pin-input" name="pin" type="password" inputmode="numeric" maxlength="6" required autofocus></label>
           <label>Repeat PIN<input class="input big pin-input" name="pin2" type="password" inputmode="numeric" maxlength="6" required></label>
-          <p class="muted small">Starting your ${'14'}-day free trial needs internet once. After that the till works offline.</p>
+          <p class="muted small">14-day free trial. Needs internet once.</p>
           <div id="w-err"></div>
         </form>
         <div class="btn-row"><button class="btn" data-go="4"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" id="w-finish">Start my free trial <i data-i="check"></i></button></div>`;
@@ -246,7 +244,7 @@ async function linkFlow() {
 async function offlineLicenseFlow() {
   const m = modal(`<div class="modal-head"><h3>Paste license</h3></div>
     <div class="modal-body form">
-      <p>No internet at your shop? Send this Device ID to support on WhatsApp/SMS and pay. They will send you a license to paste here.</p>
+      <p>No internet? Send this Device ID to support for a licence.</p>
       <div class="big-code center">${esc(lic.state.deviceId)}</div>
       ${lic.state.info?.support?.phone ? `<a class="btn wa block" target="_blank" href="${whatsappLink(lic.state.info.support.phone, `Hi, I need an offline license for Tengesa POS. Device ID: ${lic.state.deviceId}`)}">Send Device ID on WhatsApp</a>` : ''}
       <label>License<textarea class="input" rows="4" name="lic" placeholder="Paste the license text here"></textarea></label>
@@ -265,7 +263,7 @@ async function offlineLicenseFlow() {
 
 function renderFirstOwner() {
   app.innerHTML = `<div class="setup"><div class="setup-card">${brandMark('hero-logo')}<h2>${esc(S.settings.bizName)}</h2>
-    <p class="lead">This device is activated. Create the owner login for this device.</p>
+    <p class="lead">Create the owner PIN.</p>
     <button class="btn primary big block" id="fo">Create owner PIN</button></div></div>`;
   $('#fo', app).onclick = () => editUser(null, async (u) => { await loadAll(); S.user = S.users.find((x) => x.id === u.id); route(true); }, { forceOwner: true });
 }
@@ -281,7 +279,7 @@ function renderLock() {
     <div class="hero-logo lockicon"><i data-i="lock"></i></div>
     <h2>${esc(title)}</h2>
     <p class="lead">${esc(L.message || LOCK_TEXT[r] || 'This till is locked.')}</p>
-    <p class="muted small">Your sales, stock and customers are safe on this device and will be there when you continue.</p>
+    <p class="muted small">Your data is safe.</p>
     ${canPay ? `<button class="btn primary big block" id="l-pay"><i data-i="credit-card"></i>Pay with EcoCash / OneMoney / Card</button>
       <div class="btn-row center"><button class="btn" id="l-voucher"><i data-i="ticket"></i>Voucher code</button><button class="btn" id="l-lic">Paste license</button></div>` : ''}
     <div class="btn-row center"><button class="btn" id="l-retry"><i data-i="refresh-cw"></i>Check again</button><button class="btn" id="l-backup"><i data-i="download"></i>Download my data</button></div>
@@ -315,7 +313,8 @@ function renderLogin(selectedId) {
     : `<div class="who"><span class="avatar big role-${sel.role}">${esc(sel.name[0])}</span><span class="who-name"><b>${esc(sel.name)}</b><small class="muted">${ROLES[sel.role]} · ${isBackOffice(sel) ? 'Back office' : 'Till'}</small></span>${users.length > 1 ? '<button class="btn ghost small" id="l-switch">Change</button>' : ''}</div>
        <div class="pin-dots" id="dots">${'<i></i>'.repeat(4)}</div>
        <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button data-k="${k}" ${k === '⌫' ? 'aria-label="Delete"' : ''}>${k === '⌫' ? '<i data-i="delete"></i>' : k === 'C' ? 'Clear' : k}</button>`).join('')}</div>
-       <button class="btn primary big block" id="l-ok">Open till</button>`}
+       <button class="btn primary big block" id="l-ok">Open till</button>
+       <button class="btn ghost block forgot" id="l-forgot"><i data-i="key-round"></i>Forgot PIN?</button>`}
   </div></div>`;
   const clock = () => { const c = $('#l-clock', app); if (!c) return clearInterval(clockTimer); c.textContent = new Date().toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   clearInterval(clockTimer); clockTimer = setInterval(clock, 15000); clock();
@@ -347,12 +346,83 @@ function renderLogin(selectedId) {
   };
   $$('[data-k]', app).forEach((b) => b.onclick = () => press(b.dataset.k));
   $('#l-ok', app).onclick = tryPin;
+  $('#l-forgot', app).onclick = () => forgotPin(sel);
   document.onkeydown = (e) => {
     if (!app.querySelector('.pinpad') || document.querySelector('.modal-wrap')) return;
     if (/^\d$/.test(e.key)) press(e.key);
     else if (e.key === 'Backspace') press('⌫');
     else if (e.key === 'Enter') tryPin();
   };
+}
+
+// ------------------------------------------------------------------ FORGOT PIN
+// Staff: the owner (or a manager, for cashiers) types their own PIN here to approve a new one.
+// Owner: a one-time code from support (made in the admin page), or another owner's PIN.
+function forgotPin(u) {
+  const active = S.users.filter((x) => x.active !== false && x.id !== u.id);
+  const approvers = active.filter((x) => x.role === 'owner' || (x.role === 'manager' && u.role === 'cashier'));
+  const sup = lic.state.info?.support || {};
+  const isOwner = u.role === 'owner';
+  const m = modal(`<div class="modal-head"><h3><i data-i="key-round"></i>Forgot your PIN, ${esc(u.name)}?</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
+    <div class="modal-body form">
+      ${approvers.length ? `<div class="fp-box">
+        <b>${isOwner ? 'Another owner is here' : 'Ask the owner' + (u.role === 'cashier' ? ' or a manager' : '')}</b>
+        <p class="muted small">They enter their own PIN.</p>
+        <div class="row"><label class="grow">Who is approving?<select class="input" id="fp-who">${approvers.map((a) => `<option value="${a.id}">${esc(a.name)} (${ROLES[a.role]})</option>`).join('')}</select></label>
+        <label class="grow">Their PIN<input class="input big pin-input" id="fp-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label></div>
+        <button class="btn primary block" id="fp-approve">Continue</button></div>` : ''}
+      ${isOwner ? `<div class="fp-box">
+        <b>I have a code from support</b>
+        <p class="muted small">Ask support for a code. Valid once, for 24 hours.</p>
+        ${sup.phone ? `<a class="btn wa block" target="_blank" href="${whatsappLink(sup.phone, `Hi, I forgot my owner PIN for Tengesa POS. Shop: ${S.settings.bizName} (${lic.state.shopId || ''}). Please send me a PIN reset code.`)}"><i data-i="message-circle"></i>Ask for a code on WhatsApp</a>` : ''}
+        <div class="row"><label class="grow">Reset code<input class="input big mono" id="fp-code" placeholder="ABCD-2345" maxlength="12" autocomplete="off"></label></div>
+        <button class="btn primary block" id="fp-usecode">Use code</button></div>` : ''}
+      ${!approvers.length && !isOwner ? '<p>Ask the owner to log in and set a new PIN for you under <b>Settings → Staff & PINs</b>.</p>' : ''}
+    </div>`);
+  const next = () => { m.close(); newPin(u); };
+  const ap = $('#fp-approve', m.el);
+  if (ap) ap.onclick = async () => {
+    if (Date.now() < pinBlockedUntil) return toast(`Too many wrong PINs. Wait ${Math.ceil((pinBlockedUntil - Date.now()) / 1000)}s`, 'err');
+    const a = approvers.find((x) => x.id === $('#fp-who', m.el).value);
+    if (a && (await hashPin($('#fp-pin', m.el).value.trim(), a.salt)) === a.pinHash) { pinFails = 0; next(); return; }
+    pinFails++; if (pinFails >= 5) { pinBlockedUntil = Date.now() + 30000; pinFails = 0; }
+    $('#fp-pin', m.el).value = ''; toast('Wrong PIN', 'err');
+  };
+  const uc = $('#fp-usecode', m.el);
+  if (uc) uc.onclick = async () => {
+    const code = $('#fp-code', m.el).value.trim();
+    if (!code) return toast('Type the code from support', 'err');
+    if (!navigator.onLine) return toast('Connect to the internet to use a reset code', 'err');
+    uc.disabled = true;
+    try { await lic.pinReset(code); next(); } catch (e) { toast(e.message, 'err'); uc.disabled = false; }
+  };
+}
+
+function newPin(u) {
+  const m = modal(`<div class="modal-head"><h3>Choose a new PIN for ${esc(u.name)}</h3></div>
+    <form class="modal-body form">
+      <label>New PIN (4 to 6 numbers)<input class="input big pin-input" name="p1" type="password" inputmode="numeric" maxlength="6" autofocus autocomplete="off"></label>
+      <label>Type it again<input class="input big pin-input" name="p2" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+    </form>
+    <div class="modal-foot"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save new PIN</button></div>`);
+  const f = $('form', m.el);
+  const go = async (e) => {
+    e && e.preventDefault();
+    const pin = f.p1.value.trim();
+    if (!/^\d{4,6}$/.test(pin)) return toast('PIN must be 4 to 6 numbers', 'err');
+    if (pin !== f.p2.value.trim()) return toast('The two PINs are different', 'err');
+    const others = S.users.filter((x) => x.id !== u.id && x.active !== false);
+    for (const x of others) if ((await hashPin(pin, x.salt)) === x.pinHash) return toast('Someone else uses that PIN. Choose a different one.', 'err');
+    u.salt = uid();
+    u.pinHash = await hashPin(pin, u.salt);
+    await db.put('users', u); // shared with the shop's other tills by sync
+    m.close();
+    toast(`New PIN saved. Welcome back, ${u.name}!`);
+    S.user = u;
+    route();
+  };
+  f.onsubmit = go;
+  $('[data-ok]', m.el).onclick = go;
 }
 
 // ------------------------------------------------------------------ APP SHELL

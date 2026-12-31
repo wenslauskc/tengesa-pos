@@ -15,7 +15,7 @@ export async function renderSales(el) {
   const done = sales.filter((s) => s.status === 'done');
   const total = done.reduce((a, s) => a + s.total, 0);
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">Every sale, newest first. Tap a sale to see it, print it or refund it.</p>
+    <div class="page-head">
       <div class="actions"><input type="date" class="input" id="sd" value="${salesDay}" max="${isoDay(Date.now())}"></div></div>
     <div class="cards">
       <div class="card stat"><div class="muted">${salesDay === isoDay(Date.now()) ? 'Today' : fmtDate(from)}${can('salesAll') ? '' : ' (your sales)'}</div><div class="stat-v">${money(total)}</div><div class="muted small">${done.length} sale(s)</div></div>
@@ -120,7 +120,7 @@ export async function renderExpenses(el) {
   const byCat = {};
   for (const e of list) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">Money spent on the business, like rent, transport or ZESA.</p>
+    <div class="page-head">
       <div class="actions"><input type="month" class="input" id="em" value="${expMonth}"><button class="btn primary" id="e-add">+ Add expense</button></div></div>
     <div class="cards">
       <div class="card stat warn"><div class="muted">Total this month</div><div class="stat-v">${money(total)}</div><div class="muted small">${list.length} expense(s)</div></div>
@@ -131,7 +131,7 @@ export async function renderExpenses(el) {
       <td>${fmtDate(e.ts)}</td><td>${esc(e.category)}</td><td class="hide-sm">${esc(e.note || '')}</td>
       <td class="hide-sm">${esc(methodLabel(e.method))}${e.fromTill ? ' <span class="tag">from till</span>' : ''}</td>
       <td class="r"><b>${moneyIn(e.curAmount, e.currency)}</b>${e.currency !== baseCur().code ? `<div class="muted small">${money(e.amount)}</div>` : ''}</td>
-      <td class="r">${S.user.role === 'owner' ? `<button class="btn ghost small" data-del="${e.id}"><i data-i="x"></i></button>` : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">No expenses recorded this month.</td></tr>'}</tbody></table></div>`;
+      <td class="r">${S.user.role === 'owner' ? `<button class="btn ghost small" data-del="${e.id}"><i data-i="x"></i></button>` : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">No expenses this month.</td></tr>'}</tbody></table></div>`;
   $('#em', el).onchange = (e) => { expMonth = e.target.value || expMonth; renderExpenses(el); };
   $('#e-add', el).onclick = () => addExpense(() => renderExpenses(el));
   $$('[data-del]', el).forEach((b) => b.onclick = async () => {
@@ -212,7 +212,7 @@ export async function renderCashup(el) {
   const float = (c) => (prev && prev.leaveFloat ? prev.leaveFloat[c] || 0 : 0);
   const expected = Object.fromEntries(codes.map((c) => [c, float(c) + pos.cashSales[c] - pos.change[c] + pos.debtPaid[c] - pos.expenses[c] - pos.refunds[c]]));
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">At the end of the day, count the money in the till and compare.</p><span class="tag">This till only</span></div>
+    <div class="page-head"><span class="tag">This till only</span></div>
     <p class="muted">Since ${prev ? `last cash-up ${fmtDateTime(prev.ts)} by ${esc(prev.userName)}` : `start of today ${fmtDate(from)}`}. Sales: <b>${money(pos.salesTotal)}</b> (${pos.salesCount})</p>
     <div class="card">
       <div class="table-wrap"><table class="table cashup">

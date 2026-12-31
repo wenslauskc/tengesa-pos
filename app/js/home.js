@@ -61,8 +61,8 @@ export async function renderHome(el) {
 
   const trend = (a, b) => {
     const p = pct(a, b);
-    if (p === null) return '<span class="muted small">no sales this time yesterday</span>';
-    return `<span class="trend ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}%</span> <span class="muted small">vs this time yesterday</span>`;
+    if (p === null) return '<span class="muted small">—</span>';
+    return `<span class="trend ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}%</span> <span class="muted small">vs yesterday</span>`;
   };
   const actions = [
     ['sell', '<i data-i="shopping-cart"></i>', 'New sale', true],
@@ -85,15 +85,15 @@ export async function renderHome(el) {
 
     <div class="kpis">
       <div class="kpi"><div class="kpi-ico"><i data-i="banknote"></i></div><div class="kpi-l">Sales today</div><div class="kpi-v" data-money="${rev}">${money(rev)}</div><div>${trend(rev, revY)}</div></div>
-      <div class="kpi"><div class="kpi-ico green"><i data-i="trending-up"></i></div><div class="kpi-l">Profit today</div><div class="kpi-v ${profit < 0 ? 'red' : ''}" data-money="${profit}">${money(profit)}</div><div class="muted small">after costs${exps.length ? ' and today\'s expenses' : ''}</div></div>
+      <div class="kpi"><div class="kpi-ico green"><i data-i="trending-up"></i></div><div class="kpi-l">Profit today</div><div class="kpi-v ${profit < 0 ? 'red' : ''}" data-money="${profit}">${money(profit)}</div></div>
       <div class="kpi"><div class="kpi-ico violet"><i data-i="users"></i></div><div class="kpi-l">Customers served</div><div class="kpi-v">${todays.length}</div><div class="muted small">average sale ${money(avg)}</div></div>
-      <div class="kpi"><div class="kpi-ico amber"><i data-i="notebook-pen"></i></div><div class="kpi-l">Owed to you</div><div class="kpi-v" data-money="${owedTotal}">${money(owedTotal)}</div><div class="muted small">${owed.length} customer(s) on credit</div></div>
+      <div class="kpi"><div class="kpi-ico amber"><i data-i="notebook-pen"></i></div><div class="kpi-l">Owed to you</div><div class="kpi-v" data-money="${owedTotal}">${money(owedTotal)}</div><div class="muted small">${owed.length} customer(s)</div></div>
     </div>
 
     <div class="home-grid">
       <div class="card span2">
         <div class="card-head"><h3>Today by hour</h3><span class="muted small">${money(rev)} · ${todays.length} sale(s)</span></div>
-        ${rev ? barChart(hourData) : '<div class="empty small">No sales yet today. They show here as they happen.</div>'}
+        ${rev ? barChart(hourData) : '<div class="empty small">No sales yet today.</div>'}
       </div>
       <div class="card">
         <div class="card-head"><h3>Needs attention</h3></div>

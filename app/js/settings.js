@@ -16,8 +16,7 @@ export async function hashPin(pin, salt) { return sha256(`${salt}:${pin}`); }
 export function renderSettings(el, initialTab) {
   if (initialTab) tab = initialTab;
   const tabs = [['business', 'Business'], ['look', 'Look & colours'], ['money', 'Currencies & VAT'], ['receipt', 'Receipt & Till'], ['quotes', 'Quotations'], ['users', 'Staff & PINs'], ['subscription', 'Subscription'], ['data', 'Backup & Data']];
-  el.innerHTML = `<div class="page-head"><p class="page-hint">Your shop details, staff, colours and how the till works.</p></div>
-    <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
+  el.innerHTML = `    <div class="seg wrap tabs">${tabs.map(([k, v]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
     <div id="set-body"></div>`;
   $$('[data-t]', el).forEach((b) => b.onclick = () => { tab = b.dataset.t; renderSettings(el); });
   const body = $('#set-body', el);
@@ -45,7 +44,6 @@ function business(el, page) {
     <div class="brand-row">
       <div class="brand-logo" id="lg-box" title="Your logo">${shopLogo() ? `<img src="${shopLogo()}" alt="">` : `<span>${esc(bizInitials())}</span>`}</div>
       <div class="grow"><b>Your logo</b> <span class="muted small">(optional)</span>
-        <p class="muted small" style="margin:.2rem 0 .5rem">Shows in the menu, on the login screen, on quotations and on receipts. A PNG with a see-through background looks best. No logo? Your initials are used.</p>
         <div class="btn-row" style="margin:0"><button type="button" class="btn small" id="lg-add"><i data-i="upload"></i>${shopLogo() ? 'Change logo' : 'Upload logo'}</button>${shopLogo() ? '<button type="button" class="btn small ghost" id="lg-rm"><i data-i="trash-2"></i>Remove</button>' : ''}</div>
         <input type="file" id="lg-file" accept="image/png,image/jpeg,image/webp" hidden>
       </div>
@@ -75,7 +73,7 @@ function business(el, page) {
 
 function look(el) {
   el.innerHTML = `<div class="card narrow">
-    <h3>Colours</h3><p class="muted small">Pick the look you like. It changes straight away on this device.</p>
+    <h3>Colours</h3>
     <div class="themes">${Object.entries(THEMES).map(([k, t]) => `<button class="theme-card ${k === S.settings.theme ? 'on' : ''}" data-th="${k}" style="--tp-brand:${t.brand}">
       <div class="theme-prev"><div class="tp-side" style="background:${t.side}"><i></i><i></i><i></i><i></i></div><div class="tp-main"><b></b><b></b><b></b><b></b></div></div>
       <span>${esc(t.label)}</span></button>`).join('')}</div></div>`;
@@ -86,7 +84,6 @@ function moneyTab(el) {
   const s = S.settings;
   el.innerHTML = `<form class="card form narrow">
     <h3>Currencies</h3>
-    <p class="muted small">Prices are kept in <b>${esc(baseCur().code)}</b>. Update the exchange rates whenever they change; customers can pay in any currency you switch on.</p>
     ${s.currencies.map((c, i) => `<div class="row cur-row">
       <label class="check">${i === 0 ? '<input type="checkbox" checked disabled>' : `<input type="checkbox" name="on${i}" ${c.on ? 'checked' : ''}>`} <b>${esc(c.code)}</b></label>
       <label class="grow">Symbol<input class="input" name="sym${i}" value="${esc(c.symbol)}"></label>
@@ -95,7 +92,7 @@ function moneyTab(el) {
     <h3>VAT</h3>
     <div class="row"><label class="grow">VAT rate %<input class="input" name="taxRate" type="number" step="0.01" min="0" value="${s.taxRate}"></label>
     <label class="check grow"><input type="checkbox" name="taxInclusive" ${s.taxInclusive ? 'checked' : ''}> Prices already include VAT</label></div>
-    <p class="muted small">Leave at 0 if you are not VAT registered. Zimbabwe standard VAT is 15.5%.</p>
+    <p class="muted small">0 if not VAT registered. Zimbabwe: 15.5%.</p>
     <button class="btn primary">Save</button></form>`;
   const f = $('form', el);
   f.onsubmit = async (e) => {
@@ -114,7 +111,6 @@ function quoteSettings(el) {
   const s = S.settings;
   el.innerHTML = `<form class="card form narrow">
     <h3><i data-i="file-text"></i>Quotations</h3>
-    <p class="muted small">These appear on every quotation you print or send. Your logo, business name, motto, address, phone, email and tax numbers come from the <b>Business</b> tab.</p>
     <label>Quotes are valid for (days)<input class="input" name="quoteValidDays" type="number" min="1" max="365" value="${Number(s.quoteValidDays) || 7}"></label>
     <label>Terms and conditions <span class="muted small">(one per line)</span><textarea class="input" name="quoteTerms" rows="6">${esc(s.quoteTerms ?? DEFAULT_QUOTE_TERMS)}</textarea></label>
     <div class="btn-row"><button class="btn primary">Save</button><button type="button" class="btn" id="qs-preview"><i data-i="eye"></i>See an example</button></div></form>`;
@@ -145,10 +141,9 @@ function receipt(el) {
     <label>Message at bottom<input class="input" name="receiptFooter" value="${esc(s.receiptFooter)}"></label>
     <label>Printer paper width<select class="input" name="printerWidth"><option value="58" ${s.printerWidth == 58 ? 'selected' : ''}>58mm (small thermal)</option><option value="80" ${s.printerWidth == 80 ? 'selected' : ''}>80mm (large thermal)</option><option value="210" ${s.printerWidth == 210 ? 'selected' : ''}>A4 paper</option></select></label>
     <label class="check"><input type="checkbox" name="autoPrint" ${s.autoPrint ? 'checked' : ''}> Print receipt automatically after every sale</label>
-    <label class="check"><input type="checkbox" name="logoOnReceipt" ${s.logoOnReceipt !== false ? 'checked' : ''}> Print my logo at the top of receipts (if I uploaded one)</label>
+    <label class="check"><input type="checkbox" name="logoOnReceipt" ${s.logoOnReceipt !== false ? 'checked' : ''}> Print my logo on receipts</label>
     <h3>Till rules</h3>
     <label class="check"><input type="checkbox" name="allowNegativeStock" ${s.allowNegativeStock ? 'checked' : ''}> Allow selling items even when stock shows 0</label>
-    <p class="muted small">What cashiers and managers may do (discounts, price changes, refunds…) is set under <b>Staff & PINs</b>.</p>
     <h3>Product codes</h3>
     <label>New product codes<select class="input" name="codePrefix">
       <option value="auto" ${s.codePrefix === 'auto' ? 'selected' : ''}>From the category, e.g. BAK-001, DAI-002</option>
@@ -189,7 +184,7 @@ function users(el) {
       <div class="card-head"><h3>What each role can do</h3><button class="btn ghost small" id="p-reset">Reset</button></div>
       <table class="table perms"><thead><tr><th></th><th class="c">Owner</th><th class="c">Manager <span class="muted">(${roleCount('manager')})</span></th><th class="c">Cashier <span class="muted">(${roleCount('cashier')})</span></th></tr></thead>
       <tbody>${PERM_GROUPS.map((g) => `<tr class="grp"><td colspan="4">${esc(g.title)}</td></tr>${g.items.map(([k, label]) => `<tr><td>${esc(label)}${APPROVABLE.includes(k) ? ' <span class="muted small" title="A manager can approve this with their PIN"><i data-i="lock-keyhole"></i></span>' : ''}</td><td class="c owner-tick"><i data-i="check"></i></td>${cell('manager', k)}${cell('cashier', k)}</tr>`).join('')}`).join('')}</tbody></table>
-      <p class="muted small"><i data-i="lock-keyhole"></i>= if a cashier isn't allowed, a manager or the owner can approve it on the spot with their PIN. Every approval is saved on the sale.</p>
+      <p class="muted small"><i data-i="lock-keyhole"></i> A manager can approve with their PIN.</p>
     </div>
   </div>`;
   $('#u-add', el).onclick = () => editUser(null, () => users(el));
@@ -283,12 +278,12 @@ function subscription(el) {
     </div>
     <div class="card">
       <h3>Tills & sync</h3>
-      <p class="muted small">All your tills share products, prices, stock, customers, debts, staff and sales. Each till keeps working without internet and catches up when it is back online. Your data is also safely backed up online.</p>
+      <p class="muted small">Tills share everything and work offline.</p>
       <p id="sync-line" class="small"></p>
       <div class="btn-row"><button class="btn" id="sync-now"><i data-i="refresh-cw"></i>Sync now</button><button class="btn primary" id="sub-link">+ Add a till or phone</button></div>
       <span id="link-out"></span>
       ${(L.shop?.tills && Object.keys(L.shop.tills).length) ? `<div class="list">${Object.entries(L.shop.tills).map(([id, n]) => `<div class="list-row"><span class="grow">${esc(n)}</span>${id === L.deviceId ? '<span class="tag good">this till</span>' : ''}</div>`).join('')}</div>` : ''}
-      <p class="muted small">Your plan allows ${L.shop?.deviceLimit || 1} till(s). Need more? Choose a bigger plan under “Pay / Renew”.</p>
+      <p class="muted small">Your plan: ${L.shop?.deviceLimit || 1} till(s).</p>
     </div>
     ${sup.phone ? `<div class="card"><h3>Need help?</h3><p>${esc(sup.name || 'Support')}: <b>${esc(sup.phone)}</b></p>
       <a class="btn wa" target="_blank" href="${whatsappLink(sup.phone, `Hi, I need help with Tengesa POS. Shop ID ${L.shopId}, device ${L.deviceId}.`)}">WhatsApp support</a></div>` : ''}
@@ -337,7 +332,7 @@ export async function payFlow(done) {
   const draw = () => {
     box.innerHTML = `<div class="modal-head"><h3>Pay for Tengesa POS</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
       <div class="modal-body">
-        ${info.payments?.simulated ? '<div class="warn-box">DEMO MODE — no real money is charged. (Set up Paynow on the server to take real payments.)</div>' : ''}
+        ${info.payments?.simulated ? '<div class="warn-box">Demo mode: no real money is charged.</div>' : ''}
         <div class="plans">${Object.entries(plans).map(([k, p]) => `<button class="plan ${k === st.plan ? 'on' : ''}" data-plan="${k}">
           <b>${esc(p.name)}</b><span class="plan-price">$${p.price}<small>/month</small></span><span class="muted small">${esc(p.desc || '')}</span></button>`).join('')}</div>
         <div class="field-label">How long?</div>
@@ -400,19 +395,19 @@ async function data(el) {
   el.innerHTML = `<div class="narrow">
     <div class="card">
       <h3>Backup</h3>
-      <p class="muted">All your sales and stock are stored on this device. Download a backup at least once a week and keep it safe (send it to yourself on WhatsApp/email or Google Drive). If the phone is lost or broken, you can restore everything on a new one.</p>
+      <p class="muted">Download a backup every week and keep it safe.</p>
       <p class="${!last || Date.now() - last > 7 * DAY ? 'red' : 'green'} small">Last backup: ${last ? fmtDateTime(last) : 'never'}</p>
       <div class="btn-row"><button class="btn primary" id="d-backup"><i data-i="download"></i>Download backup</button><button class="btn" id="d-share">Share backup…</button></div>
     </div>
     <div class="card">
       <h3>Restore</h3>
-      <p class="muted">Load a backup file: products, stock, sales, customers, staff and settings. It replaces the data on every till of this shop.</p>
+      <p class="muted">Replaces the data on every till.</p>
       <button class="btn" id="d-restore"><i data-i="upload"></i>Restore from file</button>
       <input type="file" id="d-file" accept=".json,application/json" hidden>
     </div>
     <div class="card danger-zone">
       <h3>Start fresh</h3>
-      <p class="muted">Delete all products, sales, stock, customers and expenses <b>on every till</b> of this shop. Staff PINs, settings and your subscription are kept. A backup is downloaded first.</p>
+      <p class="muted">Deletes products, sales, stock and customers on every till. Staff and settings stay.</p>
       <button class="btn danger" id="d-wipe">Delete all shop data</button>
     </div>
   </div>`;

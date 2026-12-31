@@ -13,7 +13,7 @@ let pcat = 'All';
 export function renderProducts(el) {
   root = el;
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">Everything you sell, with prices, codes and stock.</p>
+    <div class="page-head">
       <div class="actions">
         <button class="btn" id="p-labels"><i data-i="tag"></i>Barcode labels</button>
         <button class="btn" id="p-codes"><i data-i="hash"></i>Give codes</button>
@@ -57,7 +57,7 @@ function rows() {
       ${showCost ? `<td class="r hide-sm">${money(p.cost || 0)}</td><td class="r hide-sm ${margin < 10 ? 'red' : ''}">${margin}%</td>` : ''}
       <td class="r">${p.trackStock ? `<span class="tag ${p.stock <= 0 ? 'bad' : isLow(p) ? 'warn' : 'good'}">${qtyStr(p.stock)}</span>` : '<span class="muted small">service</span>'}</td>
     </tr>`;
-  }).join('') : `<tr><td colspan="7" class="empty">No products. Tap “+ Add product”.</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty">No products yet.</td></tr>`;
   $$('#p-rows tr[data-id]', root).forEach((r) => r.onclick = () => editProduct(productById(r.dataset.id)));
 }
 
@@ -69,7 +69,6 @@ export function editProduct(p = null) {
       <div class="photo-row">
         <div class="photo-box" id="ph-box" title="Product photo"></div>
         <div class="photo-side"><b>Photo</b> <span class="muted small">(optional)</span>
-          <p class="muted small">Helps staff find items fast. On a phone you can take the picture straight away.</p>
           <div class="btn-row" style="margin:.4rem 0 0"><button type="button" class="btn small" id="ph-add"><i data-i="upload"></i><span id="ph-add-t">Add photo</span></button><button type="button" class="btn small ghost" id="ph-rm" hidden><i data-i="trash-2"></i>Remove</button></div>
           <input type="file" id="ph-file" accept="image/*" hidden>
         </div>
@@ -88,13 +87,12 @@ export function editProduct(p = null) {
         <label class="grow">Product code<span class="code-field"><input class="input mono" name="code" value="${esc(p?.code || '')}" placeholder="e.g. BAK-001 or your own" maxlength="32"><button type="button" class="btn small" data-gen title="Suggest the next free code">Suggest</button></span></label>
         <label class="grow">Barcode on the packet<input class="input mono" name="barcode" value="${esc(p?.barcode || '')}" placeholder="scan it here (optional)"></label>
       </div>
-      <p class="muted small field-hint">Type the code (or scan the barcode) on the Sell screen to add the item. Type <b>3*CODE</b> to add three. No barcode? Print your own labels from <b><i data-i="tag"></i>Barcode labels</b>.</p>
-      <label class="check"><input type="checkbox" name="trackStock" ${p ? (p.trackStock ? 'checked' : '') : 'checked'}> Track stock (untick for services)</label>
+      <label class="check"><input type="checkbox" name="trackStock" ${p ? (p.trackStock ? 'checked' : '') : 'checked'}> Track stock</label>
       <div class="row" id="stock-fields">
         <label class="grow">${isNew ? 'Opening stock' : 'Stock on hand'}<input class="input" name="stock" type="number" step="any" value="${p ? p.stock : ''}" ${isNew ? '' : 'disabled'} placeholder="0"></label>
         <label class="grow">Low-stock alert at<input class="input" name="lowStock" type="number" step="any" min="0" value="${p?.lowStock ?? ''}" placeholder="${S.settings.lowStockDefault}"></label>
       </div>
-      ${!isNew ? '<p class="muted small">To change stock, use the Stock page (receive / adjust) so there is a record.</p>' : ''}
+      ${!isNew ? '<p class="muted small">Change stock on the Stock page.</p>' : ''}
       <label class="check"><input type="checkbox" name="active" ${p?.active === false ? '' : 'checked'}> Show on sell screen</label>
     </form>
     <div class="modal-foot">${!isNew ? '<button class="btn danger-ghost" data-del>Delete</button>' : ''}<span class="spacer"></span>
@@ -170,7 +168,6 @@ export function editProduct(p = null) {
 async function raisePrices() {
   const m = modal(`<div class="modal-head"><h3>Change prices by %</h3></div>
     <form class="modal-body form">
-      <p class="muted">Useful when suppliers raise prices. Negative numbers lower prices.</p>
       <div class="row">
         <label class="grow">Percent<input class="input big" name="pct" type="number" step="0.1" required autofocus placeholder="e.g. 10"></label>
         <label class="grow">Category<select class="input big" name="cat"><option>All</option>${categories().map((c) => `<option>${esc(c)}</option>`).join('')}</select></label>
@@ -270,7 +267,7 @@ export async function renderStock(el) {
   const valueSell = tracked.reduce((a, p) => a + Math.max(0, p.stock) * p.price, 0);
   const moves = (await db.all('stockMoves')).sort((a, b) => b.ts - a.ts).slice(0, 150);
   el.innerHTML = `
-    <div class="page-head"><p class="page-hint">Receive new stock, count what is on the shelf and fix mistakes.</p>
+    <div class="page-head">
       <div class="actions">
         <button class="btn primary" id="s-recv"><i data-i="package"></i>Receive stock</button>
         <button class="btn" id="s-adj">± Adjust / write-off</button>
@@ -395,7 +392,7 @@ function stockTake() {
   if (!list.length) return toast('No stock-tracked products yet', 'err');
   const m = modal(`<div class="modal-head"><h3>Stock take</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
     <div class="modal-body">
-      <p class="muted">Count what is on the shelves. Leave blank to skip an item. Differences are recorded.</p>
+      <p class="muted">Leave blank to skip an item.</p>
       <input class="input search" id="st-q" placeholder="Filter">
       <div class="table-wrap"><table class="table"><thead><tr><th>Product</th><th class="r">System</th><th class="r">Counted</th></tr></thead>
       <tbody>${list.map((p) => `<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}</td><td class="r">${qtyStr(p.stock)}</td><td class="r"><input class="input count" data-id="${p.id}" type="number" step="any" min="0" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div>

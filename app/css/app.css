@@ -633,3 +633,10 @@ input[type=number] { -moz-appearance: textfield; }
 .side-name small.motto.custom { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .logo.has-img { width: auto; max-width: 120px; height: 38px; padding: 3px 8px; }
 .top .logo.has-img img { width: auto; max-width: 104px; }
+/* forgot PIN */
+.btn.forgot { margin-top: .5rem; color: var(--muted); font-weight: 600; font-size: .9rem; min-height: 40px; }
+.btn.forgot:hover { color: var(--brand); }
+.fp-box { border: 1px solid var(--line); border-radius: 16px; padding: .9rem 1rem; display: grid; gap: .55rem; background: #fbfcfe; }
+.fp-box p { margin: 0; }
+.page-head .actions { margin-left: auto; }
+.page-head:empty { display: none; }

@@ -173,3 +173,29 @@ test('security: link codes need the till key, no repeat free trials, headers', a
   assert.equal(r.headers.get('x-frame-options'), 'DENY');
   assert.match(r.headers.get('content-security-policy'), /script-src 'self'/);
 });
+
+test('owner PIN reset code: one shop, one use, needs the till key, limited tries', async () => {
+  // the suite has made many shops by now; a different (proxy-given) address keeps clear of the sign-up limit
+  const reg = { body: await fetch(BASE + '/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.9.9' }, body: JSON.stringify({ businessName: 'Pin Shop', phone: '0775550777', deviceId: 'DPIN' }) }).then((r) => r.json()) };
+  assert.ok(reg.body.shopId, 'shop made');
+  const { shopId, deviceKey } = reg.body;
+  const ids = { shopId, deviceId: 'DPIN', deviceKey };
+  assert.equal((await post('/api/pin-reset', { ...ids, code: 'AAAA-BBBB' })).status, 400, 'no code waiting');
+  const made = await post('/api/admin/shop', { shopId, action: 'pinResetCode' }, adminToken);
+  assert.match(made.body.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.equal((await post('/api/pin-reset', { shopId, deviceId: 'DPIN', code: made.body.code })).status, 401, 'needs the till key');
+  assert.equal((await post('/api/pin-reset', { ...ids, code: 'WRONG-CODE' })).status, 400);
+  const ok = await post('/api/pin-reset', { ...ids, code: made.body.code.toLowerCase().replace('-', ' ') });
+  assert.equal(ok.body.ok, true, 'works (any case, any spacing)');
+  assert.equal((await post('/api/pin-reset', { ...ids, code: made.body.code })).status, 400, 'only once');
+  // 5 wrong tries cancel a code
+  const c2 = (await post('/api/admin/shop', { shopId, action: 'pinResetCode' }, adminToken)).body.code;
+  const from = (ip, body) => fetch(BASE + '/api/pin-reset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip }, body: JSON.stringify(body) }).then((r) => r.status);
+  for (let i = 0; i < 5; i++) await from('10.8.8.8', { ...ids, code: 'ZZZZ-ZZZZ' });
+  assert.equal(await from('10.7.7.7', { ...ids, code: c2 }), 400, 'cancelled after 5 wrong tries');
+  // and one address can only try 10 times in 10 minutes
+  const st = []; for (let i = 0; i < 7; i++) st.push(await from('10.8.8.8', { ...ids, code: 'ZZZZ-ZZZZ' }));
+  assert.equal(st.at(-1), 429, 'rate limited');
+  const shops = await fetch(BASE + '/api/admin/shops', { headers: { Authorization: 'Bearer ' + adminToken } }).then((r) => r.json());
+  assert.equal(JSON.stringify(shops).includes('"hash"'), false, 'admin list never shows the code hash');
+});
