@@ -221,6 +221,7 @@ function receipt(el) {
     <label class="check"><input type="checkbox" name="fastCheckout" ${s.fastCheckout !== false ? 'checked' : ''}> Finish the sale when it is fully paid</label>
     <label class="check"><input type="checkbox" name="logoOnReceipt" ${s.logoOnReceipt !== false ? 'checked' : ''}> Print my logo on receipts</label>
     <h3>Till rules</h3>
+    <label class="check"><input type="checkbox" name="askQty" ${s.askQty ? 'checked' : ''}> Ask the quantity for every item</label>
     <label class="check"><input type="checkbox" name="allowNegativeStock" ${s.allowNegativeStock ? 'checked' : ''}> Allow selling items even when stock shows 0</label>
     <h3>Product codes</h3>
     <label>New product codes<select class="input" name="codePrefix">
@@ -236,7 +237,7 @@ function receipt(el) {
     e.preventDefault();
     await saveSettings({
       receiptHeader: f.receiptHeader.value.trim(), receiptFooter: f.receiptFooter.value.trim(), printerWidth: Number(f.printerWidth.value),
-      autoPrint: f.autoPrint.checked, fastCheckout: f.fastCheckout.checked, logoOnReceipt: f.logoOnReceipt.checked, allowNegativeStock: f.allowNegativeStock.checked, codePrefix: f.codePrefix.value, showCodes: f.showCodes.checked,
+      autoPrint: f.autoPrint.checked, fastCheckout: f.fastCheckout.checked, logoOnReceipt: f.logoOnReceipt.checked, allowNegativeStock: f.allowNegativeStock.checked, askQty: f.askQty.checked, codePrefix: f.codePrefix.value, showCodes: f.showCodes.checked,
       lowStockDefault: Number(f.lowStockDefault.value) || 0, autoLockMin: Number(f.autoLockMin.value),
     });
     toast('Saved');

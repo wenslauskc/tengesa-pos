@@ -71,7 +71,8 @@ export function modal(html, { wide = false, onClose, dismissable = true } = {}) 
   if (dismissable) wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
   wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
   const first = wrap.querySelector('[autofocus]');
-  if (first) setTimeout(() => first.focus(), 30);
+  // move to the first field, unless the person has already clicked or tabbed into the window
+  if (first) setTimeout(() => { if (!wrap.contains(document.activeElement) || document.activeElement === wrap) first.focus(); }, 30);
   return { el: wrap.firstElementChild, close };
 }
 

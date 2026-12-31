@@ -32,7 +32,7 @@ export const S = {
   user: null,
   view: 'sell',
   cart: newCart(),
-  sell: { cat: 'All', q: '', showCart: false, mode: (() => { try { return localStorage.getItem('tengesa-sellmode') || 'items'; } catch { return 'items'; } })() },
+  sell: { cat: 'All', q: '', showCart: false, hi: -1, sel: null, mode: (() => { try { return localStorage.getItem('tengesa-sellmode') || 'items'; } catch { return 'items'; } })() },
 };
 
 export function newCart() { return { lines: [], customerId: null, discount: 0, note: '', approvals: [] }; }

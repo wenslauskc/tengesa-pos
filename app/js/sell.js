@@ -27,8 +27,9 @@ export function renderSell(el) {
   <div class="sell ${S.sell.showCart ? 'show-cart' : ''}">
     <section class="catalog ${S.sell.mode === 'keypad' ? 'kp-mode' : ''}">
       <div class="search-row">
-        <div class="mode-seg" role="tablist"><button class="${S.sell.mode !== 'keypad' ? 'on' : ''}" data-mode="items">Items</button><button class="${S.sell.mode === 'keypad' ? 'on' : ''}" data-mode="keypad">Keypad</button></div>
+        <div class="mode-seg" role="tablist" title="F10"><button class="${S.sell.mode !== 'keypad' ? 'on' : ''}" data-mode="items">Items</button><button class="${S.sell.mode === 'keypad' ? 'on' : ''}" data-mode="keypad">Keypad</button></div>
         ${S.sell.mode === 'keypad' ? '' : `<input id="sell-q" class="input search" placeholder="Search or scan" autocomplete="off" value="${esc(S.sell.q)}">`}
+        <button class="kb-help" id="kb-help" title="Keyboard shortcuts"><kbd>F1</kbd>Shortcuts</button>
       </div>
       ${S.sell.mode === 'keypad' ? '<div class="keypad" id="keypad"></div>' : '<div class="chips" id="cat-chips"></div><div class="grid" id="prod-grid"></div>'}
     </section>
@@ -37,12 +38,33 @@ export function renderSell(el) {
   </div>`;
   $$('[data-mode]', el).forEach((b) => b.onclick = () => { S.sell.mode = b.dataset.mode; try { localStorage.setItem('tengesa-sellmode', S.sell.mode); } catch { /* private mode */ } renderSell(root); });
   $('#cart-fab', el).onclick = () => { S.sell.showCart = true; renderSell(root); };
+  $('#kb-help', el).onclick = showKeys;
   drawCart();
   if (S.sell.mode === 'keypad') { drawKeypad(); return; }
   const q = $('#sell-q', el);
-  q.addEventListener('input', () => { S.sell.q = q.value; drawGrid(); });
+  q.addEventListener('input', () => { S.sell.q = q.value; S.sell.hi = q.value.trim() ? 0 : -1; drawGrid(); });
   q.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); scanOrPick(q.value.trim()); }
+    const typed = q.value.trim();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const list = filtered();
+      if (typed && !/^\d+(\.\d+)?\s*[*xX]/.test(typed) && !findByCode(typed) && S.sell.hi >= 0 && list[S.sell.hi]) { const p = list[S.sell.hi]; clearSearch(); pick(p); }
+      else scanOrPick(typed);
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      if (typed) { const n = filtered().length; if (n) { S.sell.hi = Math.max(0, Math.min(n - 1, (S.sell.hi < 0 ? -1 : S.sell.hi) + d)); markHi(); } } else moveSel(d);
+      return;
+    }
+    if (e.key === 'Escape' && typed) { e.preventDefault(); e.stopPropagation(); clearSearch(); return; }
+    if (!typed && !e.ctrlKey && !e.altKey) {
+      if (e.key === '+') { e.preventDefault(); lineInc(selLine()); }
+      else if (e.key === '-') { e.preventDefault(); lineDec(selLine()); }
+      else if (e.key === '*') { e.preventDefault(); lineQty(selLine()); }
+      else if (e.key === 'Delete') { e.preventDefault(); lineRemove(selLine()); }
+    }
   });
   drawChips(); drawGrid();
   if (matchMedia('(min-width: 900px)').matches) q.focus();
@@ -99,10 +121,8 @@ function scanOrPick(input) {
   const list = mult ? [] : filtered();
   const p = exact || (list.length === 1 ? list[0] : null);
   if (p && qty > 0) {
-    addToCart(p, qty);
-    S.sell.q = '';
-    $('#sell-q', root).value = '';
-    drawGrid();
+    clearSearch();
+    pick(p, mult ? qty : null);
   } else toast(`No product for "${code}"`, 'err');
 }
 
@@ -127,7 +147,7 @@ function drawGrid() {
   const list = filtered();
   const grid = $('#prod-grid', root);
   if (!S.products.length) {
-    grid.innerHTML = `<div class="empty">No products yet.<br>${can('products') ? '<a href="#products">Add your products</a> or use “+ Quick item” to sell anything.' : 'Use “+ Quick item” to sell.'}</div>`;
+    grid.innerHTML = `<div class="empty">No products yet.<br>${can('products') ? '<a href="#products">Add your products</a> or use the Keypad.' : 'Use the Keypad to sell.'}</div>`;
     return;
   }
   if (!list.length) { grid.innerHTML = '<div class="empty">Nothing matches your search.</div>'; return; }
@@ -146,13 +166,9 @@ function drawGrid() {
   $$('.tile', grid).forEach((b) => b.onclick = () => {
     const p = productById(b.dataset.id);
     b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
-    if (p.unit && ['kg', 'metre', 'litre', 'g'].includes(p.unit)) {
-      promptBox(`Quantity of ${p.name} (${p.unit})`, { type: 'number', value: '1', ok: 'Add' }).then((v) => {
-        const qn = parseFloat(v);
-        if (qn > 0) addToCart(p, qn);
-      });
-    } else addToCart(p);
+    pick(p);
   });
+  markHi();
 }
 
 export function addToCart(p, qty = 1) {
@@ -161,10 +177,117 @@ export function addToCart(p, qty = 1) {
     if (inCart + qty > p.stock) { toast(`Only ${qtyStr(p.stock)} ${p.name} in stock`, 'err'); return; }
   }
   const line = S.cart.lines.find((l) => l.pid === p.id && !l.disc && l.price === p.price);
-  if (line) line.qty = Math.round((line.qty + qty) * 1000) / 1000;
-  else S.cart.lines.push({ key: uid(), pid: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty, unit: p.unit || 'each', disc: 0, vat: p.vat || 'std' });
+  let l = line;
+  if (l) l.qty = Math.round((l.qty + qty) * 1000) / 1000;
+  else { l = { key: uid(), pid: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty, unit: p.unit || 'each', disc: 0, vat: p.vat || 'std' }; S.cart.lines.push(l); }
+  S.sell.sel = l.key;
   if (navigator.vibrate) navigator.vibrate(15);
   drawCart(p.id);
+}
+
+// ---------------------------------------------------------------- PROMPTS
+const WEIGHED = ['kg', 'g', 'litre', 'metre'];
+// A short window that asks for one number. Enter = OK, Esc = cancel.
+export function askNumber(title, { value = '', unit = '', ok = 'Add', sub = '' } = {}) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const m = modal(`<form class="ask-num">
+      <div class="ask-title">${esc(title)}</div>${sub ? `<div class="muted small">${esc(sub)}</div>` : ''}
+      <div class="ask-row"><input class="input" name="v" type="number" step="any" min="0" inputmode="decimal" value="${esc(String(value))}" autofocus>${unit ? `<span class="ask-unit">${esc(unit)}</span>` : ''}</div>
+      <div class="ask-foot"><button type="button" class="btn" data-close>Cancel <kbd>Esc</kbd></button><button class="btn primary">${esc(ok)} <kbd>Enter</kbd></button></div>
+    </form>`, { onClose: () => { if (!answered) resolve(null); } });
+    const f = $('form', m.el), inp = f.v;
+    setTimeout(() => inp.select(), 40);
+    f.onsubmit = (e) => { e.preventDefault(); const v = parseFloat(inp.value); if (!(v > 0)) { inp.select(); return toast('Enter a number above 0', 'err'); } answered = true; m.close(); resolve(v); };
+  });
+}
+// Add a product, asking first where it makes sense:
+//   price 0 (open price) -> ask the price; sold by weight/length -> ask how much;
+//   "ask quantity" setting on -> ask how many; 100 or more -> make sure it is not a typo.
+export async function pick(p, qty = null) {
+  if (!p) return;
+  let item = p;
+  if (!p.price) {
+    const v = await askNumber(`Price of ${p.name}`, { unit: baseCur().code, ok: 'Next' });
+    if (v === null) return focusSearch();
+    item = { ...p, price: Math.round(v * 100) };
+  }
+  const weighed = WEIGHED.includes(p.unit);
+  if (qty === null && (weighed || S.settings.askQty)) {
+    qty = await askNumber(weighed ? `How many ${p.unit} of ${p.name}?` : `How many ${p.name}?`, { value: weighed ? '' : 1, unit: weighed ? p.unit : '' });
+    if (qty === null) return focusSearch();
+  }
+  qty = qty ?? 1;
+  if (qty >= 100 && !(await confirmBox(`Add ${qtyStr(qty)} × ${p.name}?`, { ok: `Yes, ${qtyStr(qty)}` }))) return focusSearch();
+  addToCart(item, qty);
+  focusSearch();
+}
+
+// ---------------------------------------------------------------- KEYBOARD HELPERS
+function focusSearch(select = false) {
+  const q = $('#sell-q', root);
+  if (q && matchMedia('(hover: hover)').matches) { q.focus(); if (select) q.select(); }
+}
+function clearSearch() {
+  S.sell.q = ''; S.sell.hi = -1;
+  const q = $('#sell-q', root); if (q) q.value = '';
+  drawGrid();
+}
+function markHi() {
+  const tiles = $$('#prod-grid .tile', root);
+  tiles.forEach((t, i) => t.classList.toggle('hi', i === S.sell.hi && !!S.sell.q.trim()));
+  const t = tiles[S.sell.hi];
+  if (t && S.sell.q.trim()) t.scrollIntoView({ block: 'nearest' });
+}
+const selLine = () => S.cart.lines.find((l) => l.key === S.sell.sel) || S.cart.lines[S.cart.lines.length - 1];
+function moveSel(d) {
+  if (!S.cart.lines.length) return;
+  const i = S.cart.lines.indexOf(selLine());
+  S.sell.sel = S.cart.lines[Math.max(0, Math.min(S.cart.lines.length - 1, i + d))].key;
+  drawCart();
+}
+function lineInc(l) { if (!l) return; const p = productById(l.pid); S.sell.sel = l.key; if (p && !l.disc && l.price === p.price) addToCart(p); else { l.qty = Math.round((l.qty + 1) * 1000) / 1000; drawCart(); } }
+async function lineDec(l, by = 1) {
+  if (!l) return;
+  const ok = await approve('voidItems', 'Remove items from a sale');
+  if (!ok) return focusSearch();
+  noteApproval(S.cart, ok, `Removed ${l.name}`);
+  l.qty = Math.round((l.qty - by) * 1000) / 1000;
+  if (l.qty <= 0) S.cart.lines = S.cart.lines.filter((x) => x !== l);
+  drawCart(); focusSearch();
+}
+const lineRemove = (l) => l && lineDec(l, l.qty);
+async function lineQty(l) {
+  if (!l) return;
+  const v = await askNumber(`Quantity of ${l.name}`, { value: l.qty, unit: l.unit !== 'each' ? l.unit : '', ok: 'Set' });
+  if (v === null) return focusSearch();
+  if (v < l.qty) return lineDec(l, Math.round((l.qty - v) * 1000) / 1000);
+  const p = productById(l.pid);
+  if (p && p.trackStock && !S.settings.allowNegativeStock) {
+    const other = S.cart.lines.filter((x) => x.pid === p.id && x !== l).reduce((a, x) => a + x.qty, 0);
+    if (other + v > p.stock) { toast(`Only ${qtyStr(p.stock)} ${p.name} in stock`, 'err'); return focusSearch(); }
+  }
+  if (v >= 100 && !(await confirmBox(`Set ${l.name} to ${qtyStr(v)}?`, { ok: `Yes, ${qtyStr(v)}` }))) return focusSearch();
+  l.qty = v; S.sell.sel = l.key; drawCart(); focusSearch();
+}
+
+export const SELL_KEYS = [
+  ['F1', 'Shortcuts'], ['F2', 'Charge'], ['F3', 'Find product'], ['F4', 'Quantity of the line'], ['F6', 'Customer'],
+  ['F7', 'Discount'], ['F8', 'Hold sale'], ['F9', 'Held sales'], ['F10', 'Items / Keypad'],
+  ['↑ ↓', 'Move through results, or the sale'], ['Enter', 'Add product'], ['+  −', 'One more / one less'], ['*', 'Type a quantity'],
+  ['Delete', 'Remove the line'], ['Ctrl + Delete', 'Cancel the sale'], ['Esc', 'Clear search / close'],
+];
+export const PAY_KEYS = [
+  ['Enter', 'Charge the amount'], ['F2', 'Exact / pay the rest'], ['F3', 'Cash'], ['F4', 'EcoCash'], ['F6', 'Swipe / Card'],
+  ['F7', 'On account'], ['F8', 'Other payment types'], ['F9', 'Customer'], ['F10', 'Next currency'], ['Esc', 'Back to the sale'],
+];
+export const DONE_KEYS = [['Enter', 'New sale'], ['P', 'Print'], ['W', 'WhatsApp']];
+export function showKeys() {
+  const open = document.querySelector('.modal-wrap .keys-sheet');
+  if (open) { open.closest('.modal-wrap').querySelector('[data-close]').click(); return; }
+  const col = (t, rows) => `<div><h4>${t}</h4>${rows.map(([k, v]) => `<div class="key-row"><span>${k.split(/(?<=\S) (?=\S)/).map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')}</span>${esc(v)}</div>`).join('')}</div>`;
+  modal(`<div class="modal-head"><h3>Keyboard shortcuts</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
+    <div class="modal-body keys-sheet">${col('Selling', SELL_KEYS)}${col('Taking payment', PAY_KEYS)}${col('After the sale', DONE_KEYS)}</div>`, { wide: true });
 }
 
 
@@ -178,12 +301,12 @@ function drawCart(flashPid) {
   $('#cart', root).innerHTML = `
     <div class="cart-head">
       <button class="btn ghost back-btn" id="cart-back"><i data-i="arrow-left"></i>Products</button>
-      <button class="btn small ${c ? 'on' : ''}" id="cart-cust"><i data-i="user-round"></i>${c ? esc(c.name) : 'Add customer'}</button>
-      <button class="btn small" id="cart-held" title="Parked sales">Held (${S.held.length})</button>
+      <button class="btn small ${c ? 'on' : ''}" id="cart-cust"><i data-i="user-round"></i>${c ? esc(c.name) : 'Add customer'}<kbd>F6</kbd></button>
+      <button class="btn small" id="cart-held" title="Parked sales">Held (${S.held.length})<kbd>F9</kbd></button>
     </div>
     <div class="cart-lines">
       ${S.cart.lines.length ? S.cart.lines.map((l) => `
-        <div class="line ${(l.pid && l.pid === flashPid) || l.key === flashPid ? 'flash' : ''}" data-key="${l.key}">
+        <div class="line ${(l.pid && l.pid === flashPid) || l.key === flashPid ? 'flash' : ''} ${l === selLine() ? 'sel' : ''}" data-key="${l.key}">
           <div class="line-main" data-edit>
             <div class="line-name">${esc(l.name)}</div>
             <div class="line-sub">${money(l.price)}${l.unit !== 'each' ? '/' + esc(l.unit) : ''}${l.disc ? ` · <span class="green">-${money(l.disc)}</span>` : ''}</div>
@@ -201,12 +324,12 @@ function drawCart(flashPid) {
       <div class="tot-row total"><span>Total</span><span>${money(t.total)}</span></div>
       ${curs().length > 1 ? `<div class="alt-tot">${curs().slice(1).map((x) => money(t.total, x.code)).join(' · ')}</div>` : ''}
       <div class="cart-actions">
-        <button class="btn" id="cart-disc" ${S.cart.lines.length ? '' : 'disabled'}>${can('discount') ? '' : '<i data-i="lock-keyhole"></i>'}% Discount</button>
-        <button class="btn" id="cart-hold" ${S.cart.lines.length ? '' : 'disabled'}>Hold</button>
+        <button class="btn" id="cart-disc" ${S.cart.lines.length ? '' : 'disabled'}>${can('discount') ? '' : '<i data-i="lock-keyhole"></i>'}% Discount<kbd>F7</kbd></button>
+        <button class="btn" id="cart-hold" ${S.cart.lines.length ? '' : 'disabled'}>Hold<kbd>F8</kbd></button>
         <button class="btn" id="cart-quote" ${S.cart.lines.length ? '' : 'disabled'} title="Make a quotation from these items"><i data-i="file-text"></i>Quote</button>
         <button class="btn danger-ghost" id="cart-clear" ${S.cart.lines.length ? '' : 'disabled'}><i data-i="x"></i>Clear</button>
       </div>
-      <button class="btn go pay-btn" id="cart-pay" ${S.cart.lines.length ? '' : 'disabled'}><span>Charge</span><b class="pay-amt">${money(t.total)}</b></button>
+      <button class="btn go pay-btn" id="cart-pay" ${S.cart.lines.length ? '' : 'disabled'}><span>Charge <kbd>F2</kbd></span><b class="pay-amt">${money(t.total)}</b></button>
     </div>`;
   const cart = $('#cart', root);
   $('#cart-back', cart).onclick = () => { S.sell.showCart = false; renderSell(root); };
@@ -219,22 +342,15 @@ function drawCart(flashPid) {
   $('#cart-hold', cart).onclick = holdSale;
   $('#cart-quote', cart).onclick = () => quoteFromCart(() => { if (root && root.isConnected) renderSell(root); });
   $('#cart-clear', cart).onclick = async () => {
-    if (!(await confirmBox('Cancel this whole sale?', { ok: 'Cancel sale', danger: true }))) return;
-    if (!(await approve('voidItems', 'Cancel a sale'))) return;
-    S.cart = newCart(); drawCart();
+    if (!(await confirmBox('Cancel this whole sale?', { ok: 'Cancel sale', danger: true }))) return focusSearch();
+    if (!(await approve('voidItems', 'Cancel a sale'))) return focusSearch();
+    S.cart = newCart(); drawCart(); focusSearch();
   };
   $('#cart-pay', cart).onclick = () => checkout();
   $$('.line', cart).forEach((row) => {
     const l = S.cart.lines.find((x) => x.key === row.dataset.key);
-    $('[data-inc]', row).onclick = () => { const p = productById(l.pid); if (p) addToCart(p); else { l.qty++; drawCart(); } };
-    $('[data-dec]', row).onclick = async () => {
-      const by = await approve('voidItems', 'Remove items from a sale');
-      if (!by) return;
-      noteApproval(S.cart, by, `Removed ${l.name}`);
-      l.qty = Math.round((l.qty - 1) * 1000) / 1000;
-      if (l.qty <= 0) S.cart.lines = S.cart.lines.filter((x) => x !== l);
-      drawCart();
-    };
+    $('[data-inc]', row).onclick = () => lineInc(l);
+    $('[data-dec]', row).onclick = () => lineDec(l);
     $('[data-qty]', row).onclick = () => editLine(l);
     $('[data-edit]', row).onclick = () => editLine(l);
   });
@@ -360,8 +476,31 @@ export function checkout() {
   const t = cartTotals();
   if (!S.cart.lines.length) return;
   const st = { payments: [], currency: baseCur().code, method: 'cash', changeCur: baseCur().code, changeToCredit: false };
-  const m = modal('<div id="co"></div>', { wide: true });
+  const m = modal('<div id="co"></div>', { wide: true, onClose: () => { document.removeEventListener('keydown', coKey, true); if (!st.finished) focusSearch(); } });
   const box = $('#co', m.el);
+  const OTHER = ['innbucks', 'onemoney', 'bank', 'storecredit'];
+  const methodKey = { F3: 'cash', F4: 'ecocash', F6: 'swipe', F7: 'account' };
+  function coKey(e) {
+    const all = document.querySelectorAll('.modal-wrap');
+    if (all[all.length - 1] !== m.el.parentElement) return; // a PIN or customer window is on top
+    const press = (sel) => { const b = $(sel, box); if (b && !b.disabled) b.click(); };
+    if (e.key === 'F2') {
+      e.preventDefault();
+      if ($('[data-complete]:not([disabled])', box)) return press('[data-complete]');
+      if (st.method === 'cash') return press('[data-exact]');
+      const f = $('[data-form]', box); if (f) f.requestSubmit();
+    } else if (methodKey[e.key]) { e.preventDefault(); press(`[data-method="${methodKey[e.key]}"]`); }
+    else if (e.key === 'F8') {
+      e.preventDefault();
+      const avail = OTHER.filter((id) => $(`[data-method="${id}"]`, box));
+      if (avail.length) press(`[data-method="${avail[(avail.indexOf(st.method) + 1) % avail.length]}"]`);
+    } else if (e.key === 'F9') { e.preventDefault(); press('.co-cust [data-cust]'); }
+    else if (e.key === 'F10') {
+      e.preventDefault();
+      const cs = curs(); if (cs.length > 1) { st.currency = cs[(cs.findIndex((x) => x.code === st.currency) + 1) % cs.length].code; draw(); }
+    } else if (e.key === 'Enter' && $('[data-complete]:not([disabled])', box) && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); press('[data-complete]'); }
+  }
+  document.addEventListener('keydown', coKey, true);
 
   const paidBase = () => st.payments.reduce((a, p) => a + p.base, 0);
   const remaining = () => t.total - paidBase();
@@ -397,6 +536,7 @@ export function checkout() {
     st.busy = true;
     try {
       const sale = await completeSale(t, st);
+      st.finished = true;
       m.close();
       showReceipt(sale, true);
     } catch (e) { st.busy = false; toast(e.message, 'err'); draw(); }
@@ -420,10 +560,10 @@ export function checkout() {
           ${!done ? `
           <div class="seg">${curs().map((x) => `<button class="${x.code === st.currency ? 'on' : ''}" data-cur="${x.code}">${esc(x.code)}</button>`).join('')}</div>
           <div class="methods">${PAYMENT_METHODS.filter((pm) => pm.id !== 'storecredit' || (cust && cust.balance < 0)).map((pm) => `
-            <button class="method ${pm.id === st.method ? 'on' : ''}" data-method="${pm.id}"><span>${pm.icon}</span>${pm.id === 'account' && !can('credit') && !st.creditBy ? '<i data-i="lock-keyhole"></i>' : ''}${esc(pm.label)}</button>`).join('')}</div>
+            <button class="method ${pm.id === st.method ? 'on' : ''}" data-method="${pm.id}">${({ cash: 'F3', ecocash: 'F4', swipe: 'F6', account: 'F7' })[pm.id] ? `<kbd class="corner">${({ cash: 'F3', ecocash: 'F4', swipe: 'F6', account: 'F7' })[pm.id]}</kbd>` : '<kbd class="corner">F8</kbd>'}<span>${pm.icon}</span>${pm.id === 'account' && !can('credit') && !st.creditBy ? '<i data-i="lock-keyhole"></i>' : ''}${esc(pm.label)}</button>`).join('')}</div>
           ${(st.method === 'account' || st.method === 'storecredit') && !cust ? `<div class="warn-box">Choose a customer for ${st.method === 'account' ? 'credit sales' : 'store credit'}. <button class="btn small" data-cust>Pick customer</button></div>` : ''}
           ${st.method === 'cash' ? `<div class="notes">
-            <button class="note exact" data-exact>Exact</button>
+            <button class="note exact" data-exact>Exact <kbd>F2</kbd></button>
             ${quickCash(convert(rem, st.currency), c.code).map((n) => `<button class="note" data-note="${n}">${esc(c.symbol)}${n % 1 ? n.toFixed(2) : n}</button>`).join('')}
           </div>` : ''}
           <form class="pay-input" data-form>
@@ -443,7 +583,7 @@ export function checkout() {
           <div class="co-pays">${st.payments.length ? st.payments.map((p, i) => `
             <div class="co-pay"><span>${esc(PAYMENT_METHODS.find((x) => x.id === p.method).label)}</span><b>${moneyIn(p.amount, p.currency)}</b><button class="btn ghost small" data-rm="${i}"><i data-i="x"></i></button></div>`).join('') : '<div class="muted small">No payments yet</div>'}</div>
           <div class="co-cust"><i data-i="user-round"></i>${cust ? `${esc(cust.name)}${cust.balance ? ` <span class="muted small">(${cust.balance > 0 ? 'owes ' + money(cust.balance) : 'credit ' + money(-cust.balance)})</span>` : ''}` : 'Walk-in customer'} <button class="btn small ghost" data-cust>${cust ? 'Change' : 'Add'}</button></div>
-          <button class="btn go pay-btn" data-complete ${done && !(st.changeToCredit && !cust) ? '' : 'disabled'}><i data-i="check"></i>Complete sale</button>
+          <button class="btn go pay-btn" data-complete ${done && !(st.changeToCredit && !cust) ? '' : 'disabled'}><i data-i="check"></i>Complete sale <kbd>F2</kbd></button>
         </div>
       </div>`;
     $('[data-x]', box).onclick = m.close;
@@ -552,11 +692,11 @@ export function showReceipt(sale, fresh = false) {
       ${fresh ? `<details class="rcpt"><summary>Show receipt</summary><div class="receipt-preview">${receiptHTML(sale)}</div></details>` : `<div class="receipt-preview">${receiptHTML(sale)}</div>`}
     </div>
     ${fresh ? `<div class="done-acts">
-      <button class="done-act" data-print><i data-i="printer"></i>Print</button>
-      <button class="done-act" data-wa><i data-i="message-circle"></i>WhatsApp</button>
-      <button class="done-act" data-close><i data-i="x"></i>No receipt</button>
+      <button class="done-act" data-print><kbd class="corner">P</kbd><i data-i="printer"></i>Print</button>
+      <button class="done-act" data-wa><kbd class="corner">W</kbd><i data-i="message-circle"></i>WhatsApp</button>
+      <button class="done-act" data-close><kbd class="corner">Esc</kbd><i data-i="x"></i>No receipt</button>
     </div>
-    <div class="modal-foot"><button class="btn go big block" data-close autofocus>New sale <i data-i="arrow-right"></i></button></div>` : `<div class="modal-foot wrap">
+    <div class="modal-foot"><button class="btn go big block" data-close autofocus>New sale <kbd>Enter</kbd></button></div>` : `<div class="modal-foot wrap">
       <button class="btn" data-print><i data-i="printer"></i>Print</button>
       <button class="btn wa" data-wa>WhatsApp</button>
       <span class="spacer"></span>
@@ -564,6 +704,16 @@ export function showReceipt(sale, fresh = false) {
     </div>`}`, { wide: false, onClose: () => { const q = $('#sell-q'); if (q && matchMedia('(min-width: 900px)').matches) q.focus(); } });
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
+  if (fresh) {
+    const k = (e) => {
+      if (!m.el.isConnected) return document.removeEventListener('keydown', k);
+      const all = document.querySelectorAll('.modal-wrap');
+      if (all[all.length - 1] !== m.el.parentElement || e.ctrlKey || e.altKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'p') { e.preventDefault(); printReceipt(sale); } else if (key === 'w') { e.preventDefault(); whatsappReceipt(sale, cust && cust.phone); }
+    };
+    document.addEventListener('keydown', k);
+  }
   if (fresh && S.settings.autoPrint) printReceipt(sale, { fresh: true });
   else if (fresh && printerConfig().drawer && sale.payments.some((p) => p.method === 'cash')) openDrawer().catch(() => {});
   return m;
@@ -571,9 +721,25 @@ export function showReceipt(sale, fresh = false) {
 
 // type-to-scan: any keystroke on the sell screen goes into the search box
 export function sellKeyHandler(e) {
-  if (S.view !== 'sell' || document.querySelector('.modal-wrap')) return;
+  if (e.key === 'F1') { e.preventDefault(); showKeys(); return; }
+  if (document.querySelector('.modal-wrap')) return;
+  if (S.view !== 'sell') { if (e.key === 'F2' && can('sell')) { e.preventDefault(); location.hash = '#sell'; } return; }
   const tag = (document.activeElement && document.activeElement.tagName) || '';
   if (e.key === 'F2' || (e.key === 'Enter' && e.ctrlKey)) { e.preventDefault(); checkout(); return; }
+  const click = (id) => () => { const b = $(id, root); if (b && !b.disabled) b.click(); };
+  const fk = {
+    F3: () => { if (S.sell.mode === 'keypad') { S.sell.mode = 'items'; renderSell(root); } focusSearch(true); },
+    F4: () => lineQty(selLine()), F6: click('#cart-cust'), F7: click('#cart-disc'), F8: click('#cart-hold'), F9: click('#cart-held'),
+    F10: () => { S.sell.mode = S.sell.mode === 'keypad' ? 'items' : 'keypad'; try { localStorage.setItem('tengesa-sellmode', S.sell.mode); } catch { /* ok */ } renderSell(root); },
+  };
+  if (fk[e.key]) { e.preventDefault(); fk[e.key](); return; }
+  if (e.key === 'Delete' && e.ctrlKey) { e.preventDefault(); click('#cart-clear')(); return; }
+  // the same line keys work when the search box is not focused
+  const qEl = $('#sell-q', root);
+  if (S.sell.mode !== 'keypad' && document.activeElement !== qEl && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && !e.ctrlKey && !e.altKey && !e.metaKey && !(qEl && qEl.value.trim())) {
+    const act = { '+': () => lineInc(selLine()), '-': () => lineDec(selLine()), '*': () => lineQty(selLine()), Delete: () => lineRemove(selLine()), ArrowDown: () => moveSel(1), ArrowUp: () => moveSel(-1) }[e.key];
+    if (act) { e.preventDefault(); act(); return; }
+  }
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || e.ctrlKey || e.metaKey || e.altKey) return;
   if (S.sell.mode === 'keypad' && $('#keypad')) {
     if (/^\d$/.test(e.key)) { e.preventDefault(); kpPress(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); kpPress('⌫'); } else if (e.key === 'Escape') kpPress('C'); else if (e.key === 'Enter') { e.preventDefault(); kpAdd(); }

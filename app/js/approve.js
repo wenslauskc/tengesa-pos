@@ -18,10 +18,10 @@ export function approve(perms, what) {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
-    let done = false, sel = approvers.length === 1 ? approvers[0] : null;
+    let done = false, sel = approvers[0];
     const m = modal(`<div class="modal-head"><h3><i data-i="lock-keyhole"></i>Manager approval</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>
       <div class="modal-body">
-        <p class="approve-what"><b>${esc(label)}</b> needs a manager. Ask a manager or the owner to approve with their PIN.</p>
+        <p class="approve-what"><b>${esc(label)}</b> needs approval.</p>
         <div class="approver-list">${approvers.map((u) => `<button class="approver ${sel === u ? 'on' : ''}" data-u="${u.id}"><span class="avatar">${esc(u.name[0] || '?')}</span><span><b>${esc(u.name)}</b><small>${ROLES[u.role]}</small></span></button>`).join('')}</div>
         <form id="ap-form" class="form"><label>PIN<input class="input big pin-input" name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" autofocus></label></form>
       </div>
@@ -50,6 +50,14 @@ export function approve(perms, what) {
       toast(`Approved by ${sel.name}`);
       resolve(sel);
     };
+    // keyboard: arrows choose who approves, Enter approves
+    pinEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const i = (approvers.indexOf(sel) + (e.key === 'ArrowDown' ? 1 : approvers.length - 1)) % approvers.length;
+      sel = approvers[i];
+      $$('[data-u]', m.el).forEach((x) => x.classList.toggle('on', x.dataset.u === sel.id));
+    });
     $('#ap-form', m.el).onsubmit = go;
     $('[data-ok]', m.el).onclick = go;
   });

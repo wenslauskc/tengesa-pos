@@ -16,6 +16,8 @@
 - **Product photos (optional):** add or take a photo in the product form; it shows on the Sell tiles, works offline and syncs to every till.
 - **Product codes:** type your own codes or let the app suggest them (BAK-001, DAI-002… or 1001, 1002…). Type a code on the Sell screen to add the item, or `3*BAK-001` for three. Codes are in CSV import/export.
 - **Print barcode labels** (Code 128) with name and price, on A4 label sheets, a label printer or a receipt printer, then scan them with any barcode scanner.
+- **Works without a mouse.** Every till action has a key: F2 charge, F3 find, F4 quantity, F6 customer, F7 discount, F8 hold, F9 held sales, F10 items/keypad, arrows and Enter to pick, + / − / * / Delete on the sale line. When paying: F3 cash, F4 EcoCash, F6 swipe, F7 on account, F8 other, F10 next currency, Enter to charge. Press **F1** on the till to see them all.
+- **Prompts where they matter:** items sold by weight or length ask how much, open-price items (price 0) ask the price, and 100 or more of an item asks "are you sure?". To ask the quantity for every item, turn it on in Settings.
 - **Works offline.** Data is stored on the device and the app installs from the browser, so a lost signal doesn't stop sales.
 - **Multi-currency selling.** Prices are set in USD and customers can pay in USD, ZiG or Rand at the shop's own rate. One sale can mix payments, e.g. $5 cash + ZiG 100 + EcoCash.
 - **Payment methods:** cash, EcoCash, swipe/card, InnBucks, OneMoney, bank transfer, on account (credit) and store credit.

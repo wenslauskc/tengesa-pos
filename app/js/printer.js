@@ -103,7 +103,7 @@ async function logoBits(src, paperDots) {
 
 // ------------------------------------------------------------------ receipt layout
 const qtyStr = (q) => (Number.isInteger(q) ? String(q) : q.toFixed(3).replace(/0+$/, ''));
-const methodName = (id) => ({ cash: 'Cash', ecocash: 'EcoCash', card: 'Swipe/Card', innbucks: 'InnBucks', onemoney: 'OneMoney', bank: 'Bank transfer', account: 'On account', storecredit: 'Store credit' }[id] || id);
+const methodName = (id) => ({ cash: 'Cash', ecocash: 'EcoCash', swipe: 'Swipe/Card', innbucks: 'InnBucks', onemoney: 'OneMoney', bank: 'Bank transfer', account: 'On account', storecredit: 'Store credit' }[id] || id);
 const when = (t) => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export async function receiptBytes(sale, { credit = false, drawer = false } = {}) {
