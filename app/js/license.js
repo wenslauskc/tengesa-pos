@@ -4,7 +4,7 @@
 import { PUBKEY } from './pubkey.js';
 import { kvGet, kvSet } from './db.js';
 
-export const APP_VERSION = '1.5.2';
+export const APP_VERSION = '1.6.0';
 const CHECKIN_EVERY = 60 * 1000;
 let pubKeyP;
 function pubKey() {

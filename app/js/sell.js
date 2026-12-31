@@ -12,31 +12,73 @@ import { quoteFromCart, markQuoteSold } from './quotes.js';
 
 let root;
 const NOTES = { USD: [1, 2, 5, 10, 20, 50, 100], ZiG: [10, 20, 50, 100, 200, 500], ZAR: [10, 20, 50, 100, 200] };
+// The amounts a customer is likely to hand over: the due amount rounded up to each note, e.g. $7.40 -> $8, $10, $20, $50.
+function quickCash(dueCents, code) {
+  const notes = NOTES[code] || NOTES.USD, due = dueCents / 100, out = new Set();
+  for (const n of notes) { const v = Math.ceil(due / n - 1e-9) * n; if (v > due + 1e-9) out.add(v); }
+  return [...out].sort((a, b) => a - b).slice(0, 5);
+}
 
 export function renderSell(el) {
   root = el;
   el.innerHTML = `
   <div class="sell ${S.sell.showCart ? 'show-cart' : ''}">
-    <section class="catalog">
+    <section class="catalog ${S.sell.mode === 'keypad' ? 'kp-mode' : ''}">
       <div class="search-row">
-        <input id="sell-q" class="input search" placeholder="Find a product or scan…" autocomplete="off" value="${esc(S.sell.q)}">
-        <button class="btn" id="btn-custom" title="Sell an item not in your list"><i data-i="plus"></i><span class="hide-sm">Quick item</span></button>
+        <div class="mode-seg" role="tablist"><button class="${S.sell.mode !== 'keypad' ? 'on' : ''}" data-mode="items">Items</button><button class="${S.sell.mode === 'keypad' ? 'on' : ''}" data-mode="keypad">Keypad</button></div>
+        ${S.sell.mode === 'keypad' ? '' : `<input id="sell-q" class="input search" placeholder="Search or scan" autocomplete="off" value="${esc(S.sell.q)}">`}
       </div>
-      <div class="chips" id="cat-chips"></div>
-      <div class="grid" id="prod-grid"></div>
+      ${S.sell.mode === 'keypad' ? '<div class="keypad" id="keypad"></div>' : '<div class="chips" id="cat-chips"></div><div class="grid" id="prod-grid"></div>'}
     </section>
     <aside class="cart" id="cart"></aside>
     <button class="cart-fab" id="cart-fab"></button>
   </div>`;
+  $$('[data-mode]', el).forEach((b) => b.onclick = () => { S.sell.mode = b.dataset.mode; try { localStorage.setItem('tengesa-sellmode', S.sell.mode); } catch { /* private mode */ } renderSell(root); });
+  $('#cart-fab', el).onclick = () => { S.sell.showCart = true; renderSell(root); };
+  drawCart();
+  if (S.sell.mode === 'keypad') { drawKeypad(); return; }
   const q = $('#sell-q', el);
   q.addEventListener('input', () => { S.sell.q = q.value; drawGrid(); });
   q.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); scanOrPick(q.value.trim()); }
   });
-  $('#btn-custom', el).onclick = quickItem;
-  $('#cart-fab', el).onclick = () => { S.sell.showCart = true; renderSell(root); };
-  drawChips(); drawGrid(); drawCart();
+  drawChips(); drawGrid();
   if (matchMedia('(min-width: 900px)').matches) q.focus();
+}
+
+// ---------------------------------------------------------------- KEYPAD
+// Type an amount (in cents, like a calculator: 1 2 5 = $1.25) and add it to the sale.
+const kp = { cents: 0, note: '' };
+function drawKeypad() {
+  const box = $('#keypad', root);
+  if (!box) return;
+  const c = baseCur();
+  box.innerHTML = `
+    <div class="kp-display ${kp.cents ? '' : 'zero'}"><span class="kp-amt">${esc(c.symbol)}${(kp.cents / 100).toFixed(2)}</span></div>
+    <input class="kp-note" id="kp-note" placeholder="Add a note" maxlength="60" value="${esc(kp.note)}">
+    <div class="kp-keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => `<button class="kp-key ${k === 'C' || k === '⌫' ? 'fn' : ''}" data-kp="${k}" ${k === '⌫' ? 'aria-label="Delete"' : ''}>${k === '⌫' ? '<i data-i="delete"></i>' : k}</button>`).join('')}</div>
+    <button class="btn primary kp-add" id="kp-add" ${kp.cents ? '' : 'disabled'}><i data-i="plus"></i>Add ${esc(c.symbol)}${(kp.cents / 100).toFixed(2)}</button>`;
+  $$('[data-kp]', box).forEach((b) => b.onclick = () => kpPress(b.dataset.kp));
+  $('#kp-note', box).oninput = (e) => { kp.note = e.target.value; };
+  $('#kp-note', box).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); kpAdd(); } };
+  $('#kp-add', box).onclick = kpAdd;
+}
+function kpPress(k) {
+  if (k === 'C') kp.cents = 0;
+  else if (k === '⌫') kp.cents = Math.floor(kp.cents / 10);
+  else if (kp.cents < 1e9) kp.cents = kp.cents * 10 + Number(k);
+  const amt = $('.kp-amt', root), add = $('#kp-add', root), disp = $('.kp-display', root);
+  if (!amt) return drawKeypad();
+  const s = baseCur().symbol + (kp.cents / 100).toFixed(2);
+  amt.textContent = s; disp.classList.toggle('zero', !kp.cents);
+  add.disabled = !kp.cents; add.lastChild.textContent = 'Add ' + s;
+}
+function kpAdd() {
+  if (!kp.cents) return;
+  S.cart.lines.push({ key: uid(), pid: null, name: kp.note.trim() || 'Custom amount', price: kp.cents, cost: 0, qty: 1, unit: 'each', disc: 0 });
+  kp.cents = 0; kp.note = '';
+  if (navigator.vibrate) navigator.vibrate(15);
+  drawKeypad(); drawCart(S.cart.lines.at(-1).key);
 }
 
 // Barcode scanners type fast and press Enter. Exact barcode/code match adds straight to cart.
@@ -123,27 +165,6 @@ export function addToCart(p, qty = 1) {
   drawCart(p.id);
 }
 
-async function quickItem() {
-  const m = modal(`<div class="modal-head"><h3>Quick item</h3></div>
-    <form class="modal-body form">
-      <label>Price (${esc(baseCur().code)})<input class="input big" name="price" type="number" step="0.01" min="0" inputmode="decimal" required autofocus></label>
-      <label>Description (optional)<input class="input" name="name" placeholder="e.g. Service, Misc item"></label>
-      <label>Quantity<input class="input" name="qty" type="number" step="any" value="1" min="0.001"></label>
-    </form>
-    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Add to sale</button></div>`);
-  const f = $('form', m.el);
-  const go = (e) => {
-    e && e.preventDefault();
-    const price = toCents(f.price.value);
-    const qty = parseFloat(f.qty.value) || 1;
-    if (price <= 0) return toast('Enter a price', 'err');
-    S.cart.lines.push({ key: uid(), pid: null, name: f.name.value.trim() || 'Item', price, cost: 0, qty, unit: 'each', disc: 0 });
-    m.close();
-    drawCart();
-  };
-  f.onsubmit = go;
-  $('[data-ok]', m.el).onclick = go;
-}
 
 function drawCart(flashPid) {
   const t = cartTotals();
@@ -160,7 +181,7 @@ function drawCart(flashPid) {
     </div>
     <div class="cart-lines">
       ${S.cart.lines.length ? S.cart.lines.map((l) => `
-        <div class="line ${l.pid && l.pid === flashPid ? 'flash' : ''}" data-key="${l.key}">
+        <div class="line ${(l.pid && l.pid === flashPid) || l.key === flashPid ? 'flash' : ''}" data-key="${l.key}">
           <div class="line-main" data-edit>
             <div class="line-name">${esc(l.name)}</div>
             <div class="line-sub">${money(l.price)}${l.unit !== 'each' ? '/' + esc(l.unit) : ''}${l.disc ? ` · <span class="green">-${money(l.disc)}</span>` : ''}</div>
@@ -364,7 +385,19 @@ export function checkout() {
     if (base <= 0) return;
     st.payments.push({ method: st.method, currency: st.currency, amount: curCents, base });
     if (st.method === 'cash') st.changeCur = st.currency;
+    // One tap is enough: if this payment settles the sale, finish it. With a customer
+    // attached we wait, so change can still be kept as store credit.
+    if (remaining() <= 0 && !cust && S.settings.fastCheckout !== false) return finish();
     draw();
+  }
+  async function finish() {
+    if (st.busy) return;
+    st.busy = true;
+    try {
+      const sale = await completeSale(t, st);
+      m.close();
+      showReceipt(sale, true);
+    } catch (e) { st.busy = false; toast(e.message, 'err'); draw(); }
   }
 
   function draw() {
@@ -389,11 +422,11 @@ export function checkout() {
           ${(st.method === 'account' || st.method === 'storecredit') && !cust ? `<div class="warn-box">Choose a customer for ${st.method === 'account' ? 'credit sales' : 'store credit'}. <button class="btn small" data-cust>Pick customer</button></div>` : ''}
           ${st.method === 'cash' ? `<div class="notes">
             <button class="note exact" data-exact>Exact</button>
-            ${(NOTES[c.code] || NOTES.USD).map((n) => `<button class="note" data-note="${n}">${esc(c.symbol)}${n}</button>`).join('')}
+            ${quickCash(convert(rem, st.currency), c.code).map((n) => `<button class="note" data-note="${n}">${esc(c.symbol)}${n % 1 ? n.toFixed(2) : n}</button>`).join('')}
           </div>` : ''}
           <form class="pay-input" data-form>
             <input class="input big" name="amt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Amount in ${esc(c.code)}" value="${(convert(rem, st.currency) / 100).toFixed(2)}">
-            <button class="btn primary">Add ${esc(PAYMENT_METHODS.find((x) => x.id === st.method).label)}</button>
+            <button class="btn primary">${st.payments.length || st.method === 'account' || st.method === 'storecredit' ? 'Add' : 'Charge'} ${esc(PAYMENT_METHODS.find((x) => x.id === st.method).label)}</button>
           </form>` : `
           ${change ? `
             <div class="field-label">Give change in</div>
@@ -441,14 +474,7 @@ export function checkout() {
     const cr = $('[data-credit]', box);
     if (cr) cr.onchange = () => { st.changeToCredit = cr.checked; draw(); };
     const comp = $('[data-complete]', box);
-    comp.onclick = async () => {
-      comp.disabled = true;
-      try {
-        const sale = await completeSale(t, st);
-        m.close();
-        showReceipt(sale, true);
-      } catch (e) { toast(e.message, 'err'); comp.disabled = false; }
-    };
+    comp.onclick = () => { comp.disabled = true; finish(); };
   }
   draw();
 }
@@ -512,19 +538,24 @@ export function showReceipt(sale, fresh = false) {
   const cust = customerById(sale.customerId);
   const m = modal(`${fresh ? `<div class="success">
       <svg class="check-anim" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27.5l7.5 7.5L38 19.5"/></svg>
-      <h3>Sale complete</h3><div class="muted">${money(sale.total)} · receipt ${esc(sale.no)}</div></div>`
+      <h3>${money(sale.total)}</h3><div class="muted">Paid · ${esc(sale.no)}</div></div>`
     : `<div class="modal-head"><h3>Receipt ${esc(sale.no)}</h3><button class="btn ghost" data-close><i data-i="x"></i></button></div>`}
     <div class="modal-body">
       ${fresh && sale.change ? `<div class="change-big"><span>Give change</span><b>${moneyIn(sale.change.amount, sale.change.currency)}</b></div>` : ''}
       ${fresh && sale.changeToCredit ? `<div class="change-big">Saved <b>${money(sale.changeToCredit)}</b> as credit for ${esc(sale.customerName)}</div>` : ''}
       ${fresh ? `<details class="rcpt"><summary>Show receipt</summary><div class="receipt-preview">${receiptHTML(sale)}</div></details>` : `<div class="receipt-preview">${receiptHTML(sale)}</div>`}
     </div>
-    <div class="modal-foot wrap">
+    ${fresh ? `<div class="done-acts">
+      <button class="done-act" data-print><i data-i="printer"></i>Print</button>
+      <button class="done-act" data-wa><i data-i="message-circle"></i>WhatsApp</button>
+      <button class="done-act" data-close><i data-i="x"></i>No receipt</button>
+    </div>
+    <div class="modal-foot"><button class="btn go big block" data-close autofocus>New sale <i data-i="arrow-right"></i></button></div>` : `<div class="modal-foot wrap">
       <button class="btn" data-print><i data-i="printer"></i>Print</button>
       <button class="btn wa" data-wa>WhatsApp</button>
       <span class="spacer"></span>
-      ${fresh ? '<button class="btn go big" data-close autofocus>New sale <i data-i="arrow-right"></i></button>' : '<button class="btn" data-close>Close</button>'}
-    </div>`, { wide: false, onClose: () => { const q = $('#sell-q'); if (q && matchMedia('(min-width: 900px)').matches) q.focus(); } });
+      <button class="btn" data-close>Close</button>
+    </div>`}`, { wide: false, onClose: () => { const q = $('#sell-q'); if (q && matchMedia('(min-width: 900px)').matches) q.focus(); } });
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
   if (fresh && S.settings.autoPrint) printReceipt(sale);
@@ -537,5 +568,9 @@ export function sellKeyHandler(e) {
   const tag = (document.activeElement && document.activeElement.tagName) || '';
   if (e.key === 'F2' || (e.key === 'Enter' && e.ctrlKey)) { e.preventDefault(); checkout(); return; }
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (S.sell.mode === 'keypad' && $('#keypad')) {
+    if (/^\d$/.test(e.key)) { e.preventDefault(); kpPress(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); kpPress('⌫'); } else if (e.key === 'Escape') kpPress('C'); else if (e.key === 'Enter') { e.preventDefault(); kpAdd(); }
+    return;
+  }
   if (e.key.length === 1) { const q = $('#sell-q'); if (q) q.focus(); }
 }

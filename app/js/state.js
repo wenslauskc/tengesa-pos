@@ -7,11 +7,12 @@ export const DEFAULT_SETTINGS = {
   receiptFooter: 'Thank you for shopping with us!', receiptHeader: '',
   currencies: DEFAULT_CURRENCIES, taxRate: 0, taxInclusive: true, printerWidth: 58, autoPrint: false,
   autoLockMin: 0, allowNegativeStock: true, cashierCanEditPrice: false, cashierCanDiscount: false,
-  lowStockDefault: 5, requireCustomerForCredit: true, theme: 'midnight', perms: null, codePrefix: 'auto', showCodes: true,
+  lowStockDefault: 5, requireCustomerForCredit: true, theme: 'calm', perms: null, codePrefix: 'auto', showCodes: true,
   email: '', logo: '', motto: '', logoOnReceipt: true, quoteValidDays: 7, quoteTerms: null, quoteBank: '',
 };
 
 export const THEMES = {
+  calm: { label: 'Calm', brand: '#18181b', side: '#ffffff' },
   midnight: { label: 'Midnight Blue', brand: '#2f5bea', side: '#0f1b2d' },
   ocean: { label: 'Ocean Teal', brand: '#0e7490', side: '#0b2530' },
   emerald: { label: 'Emerald', brand: '#0f8a5f', side: '#0c241c' },
@@ -19,7 +20,7 @@ export const THEMES = {
   royal: { label: 'Royal Purple', brand: '#6d3fd6', side: '#1c1433' },
 };
 export function applyTheme(name = S.settings.theme) {
-  const t = THEMES[name] ? name : 'midnight';
+  const t = THEMES[name] ? name : 'calm';
   document.documentElement.dataset.theme = t;
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.content = THEMES[t].side;
@@ -31,7 +32,7 @@ export const S = {
   user: null,
   view: 'sell',
   cart: newCart(),
-  sell: { cat: 'All', q: '', showCart: false },
+  sell: { cat: 'All', q: '', showCart: false, mode: (() => { try { return localStorage.getItem('tengesa-sellmode') || 'items'; } catch { return 'items'; } })() },
 };
 
 export function newCart() { return { lines: [], customerId: null, discount: 0, note: '', approvals: [] }; }
@@ -41,6 +42,7 @@ export async function loadAll() {
   [S.products, S.customers, S.users, S.held] = await Promise.all([db.all('products'), db.all('customers'), db.all('users'), db.all('held')]);
   S.products.sort((a, b) => a.name.localeCompare(b.name));
   S.customers.sort((a, b) => a.name.localeCompare(b.name));
+  if (!S.settings.lookV2) { if (S.settings.theme === 'midnight') S.settings.theme = 'calm'; S.settings.lookV2 = true; await db.kvSet('settings', S.settings); }
   applyTheme();
 }
 export async function saveSettings(patch) {

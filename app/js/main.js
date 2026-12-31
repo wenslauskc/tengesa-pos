@@ -99,7 +99,7 @@ function route(force = false) {
 
 // ------------------------------------------------------------------ SETUP WIZARD
 function renderSetup() {
-  const st = { step: 1, type: 'tuckshop', zig: 26.8, zar: false, samples: true, theme: 'midnight' };
+  const st = { step: 1, type: 'tuckshop', zig: 26.8, zar: false, samples: true, theme: 'calm' };
   const draw = () => {
     let body = '';
     if (st.step === 1) {
@@ -131,7 +131,7 @@ function renderSetup() {
           <label>ZiG rate (1 USD = ? ZiG)<input class="input big" name="zig" type="number" step="any" value="${st.zig}"></label>
           <label class="check"><input type="checkbox" name="zar" ${st.zar ? 'checked' : ''}> Also accept South African Rand</label>
           <div class="field-label">Choose your colours</div>
-          <div class="swatches">${Object.entries(THEMES).map(([k, t]) => `<button type="button" class="swatch ${k === st.theme ? 'on' : ''}" data-theme-pick="${k}" title="${t.label}" style="background:linear-gradient(135deg, ${t.side} 50%, ${t.brand} 50%)"></button>`).join('')}</div>
+          <div class="swatches">${Object.entries(THEMES).map(([k, t]) => `<button type="button" class="swatch ${k === st.theme ? 'on' : ''}" data-theme-pick="${k}" title="${t.label}" style="background:linear-gradient(135deg, ${t.side} 50%, ${t.brand} 50%);${k === 'calm' ? 'outline:1px solid #d4d4d8;outline-offset:-1px' : ''}"></button>`).join('')}</div>
           <label class="check"><input type="checkbox" name="samples" ${st.samples ? 'checked' : ''}> Add example products</label>
         </form>
         <div class="btn-row"><button class="btn" data-go="3"><i data-i="arrow-left"></i>Back</button><span class="spacer"></span><button class="btn primary big" id="w-next4">Next <i data-i="arrow-right"></i></button></div>`;
