@@ -61,7 +61,7 @@ export function saleDetail(sale, refresh) {
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
   const cnb = $('[data-cn]', m.el);
-  if (cnb) cnb.onclick = () => printHTML(receiptHTML(sale, { credit: true }));
+  if (cnb) cnb.onclick = () => printReceipt(sale, { credit: true });
   const r = $('[data-refund]', m.el);
   if (r) r.onclick = async () => {
     const reason = prompt('Reason for refund (e.g. faulty item, wrong item):');

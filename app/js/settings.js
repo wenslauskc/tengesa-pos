@@ -6,6 +6,7 @@ import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, sha256, download,
 import { BUSINESS_TYPES } from './templates.js';
 import { APP_VERSION } from './license.js';
 import { printHTML } from './receipt.js';
+import { printerConfig, setPrinterOption, choosePrinter, testPrint, openDrawer, support, printerStatus } from './printer.js';
 
 let lic; // license controller, set by main
 export const setLicense = (l) => { lic = l; };
@@ -209,8 +210,9 @@ function quoteSettings(el) {
 }
 
 function receipt(el) {
+  printerCard(el);
   const s = S.settings;
-  el.innerHTML = `<form class="card form narrow">
+  el.insertAdjacentHTML('beforeend', `<form class="card form narrow" id="rc-form">
     <h3>Receipt</h3>
     <label>Extra line at top<input class="input" name="receiptHeader" value="${esc(s.receiptHeader)}" placeholder="e.g. Open 7 days a week"></label>
     <label>Message at bottom<input class="input" name="receiptFooter" value="${esc(s.receiptFooter)}"></label>
@@ -228,8 +230,8 @@ function receipt(el) {
     <label class="check"><input type="checkbox" name="showCodes" ${s.showCodes !== false ? 'checked' : ''}> Show codes on the sell screen</label>
     <label>Default low-stock alert level<input class="input" name="lowStockDefault" type="number" min="0" step="any" value="${s.lowStockDefault}"></label>
     <label>Lock screen after inactivity<select class="input" name="autoLockMin">${[[0, 'Never'], [2, '2 minutes'], [5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes']].map(([v, l]) => `<option value="${v}" ${Number(s.autoLockMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <button class="btn primary">Save</button></form>`;
-  const f = $('form', el);
+    <button class="btn primary">Save</button></form>`);
+  const f = $('#rc-form', el);
   f.onsubmit = async (e) => {
     e.preventDefault();
     await saveSettings({
@@ -239,6 +241,40 @@ function receipt(el) {
     });
     toast('Saved');
   };
+}
+
+function printerCard(el) {
+  const c = printerConfig(), sup = support(), st = printerStatus();
+  const opts = [['browser', 'Normal print', 'printer'], ['usb', 'USB', 'plug'], ['bluetooth', 'Bluetooth', 'bluetooth'], ['serial', 'Serial / COM', 'cable']];
+  const can = { browser: true, usb: sup.usb, bluetooth: sup.bluetooth, serial: sup.serial };
+  el.innerHTML = `<div class="card narrow" id="pr-card">
+    <div class="card-head"><h3>Printer</h3>${c.type !== 'browser' ? `<span class="tag ${st.connected ? 'good' : ''}">${st.connected ? 'connected' : 'not connected'}</span>` : ''}</div>
+    <div class="pr-types">${opts.map(([k, label]) => `<button type="button" class="method ${c.type === k ? 'on' : ''}" data-pt="${k}" ${can[k] ? '' : 'disabled'}>${label}</button>`).join('')}</div>
+    ${!sup.secure ? '<div class="warn-box">Direct printing works on https, or on the computer running Tengesa (localhost).</div>' : ''}
+    ${c.type !== 'browser' ? `<p class="muted small">${c.name ? esc(c.name) : 'No printer chosen'}</p>
+    ${c.type === 'serial' ? `<label class="form">Speed (baud)<select class="input" id="pr-baud">${[9600, 19200, 38400, 115200].map((b) => `<option ${Number(c.baud || 9600) === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>` : ''}
+    <label class="check"><input type="checkbox" id="pr-drawer" ${c.drawer ? 'checked' : ''}> Open cash drawer on cash sales</label>
+    <div class="btn-row"><button type="button" class="btn" id="pr-pick">${c.name ? 'Change printer' : 'Choose printer'}</button><button type="button" class="btn primary" id="pr-test">Test print</button>${c.drawer ? '<button type="button" class="btn" id="pr-open">Open drawer</button>' : ''}</div>` : ''}
+  </div>`;
+  const pick = async (type) => {
+    try {
+      const baud = $('#pr-baud', el) ? Number($('#pr-baud', el).value) : undefined;
+      const r = await choosePrinter(type, { baud });
+      if (r) toast(`${r.name} connected`);
+    } catch (e) { if (e.name !== 'NotFoundError') toast(e.message, 'err'); }
+    receipt(el);
+  };
+  $$('[data-pt]', el).forEach((b) => b.onclick = () => {
+    const t = b.dataset.pt;
+    if (t === 'browser') { choosePrinter('browser'); receipt(el); return; }
+    setPrinterOption({ type: t, name: c.type === t ? c.name : '' });
+    pick(t);
+  });
+  const pk = $('#pr-pick', el); if (pk) pk.onclick = () => pick(c.type);
+  const dr = $('#pr-drawer', el); if (dr) dr.onchange = () => { setPrinterOption({ drawer: dr.checked }); receipt(el); };
+  const bd = $('#pr-baud', el); if (bd) bd.onchange = () => setPrinterOption({ baud: Number(bd.value) });
+  const ts = $('#pr-test', el); if (ts) ts.onclick = async () => { try { await testPrint(); toast('Test sent to printer'); } catch (e) { toast(e.message, 'err'); } receipt(el); };
+  const op = $('#pr-open', el); if (op) op.onclick = async () => { try { await openDrawer(); } catch (e) { toast(e.message, 'err'); } };
 }
 
 function users(el) {

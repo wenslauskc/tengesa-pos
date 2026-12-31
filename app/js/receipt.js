@@ -1,6 +1,7 @@
 import { S, money, moneyIn, lineTotal, cur, shopLogo } from './state.js';
 import { isVatShop, verifyCode } from './fiscal.js';
-import { esc, fmtDateTime, whatsappLink } from './util.js';
+import { esc, fmtDateTime, whatsappLink, toast } from './util.js';
+import { printDirect } from './printer.js';
 import { PAYMENT_METHODS } from './templates.js';
 
 const methodLabel = (id) => (PAYMENT_METHODS.find((m) => m.id === id) || { label: id }).label;
@@ -104,7 +105,10 @@ export function printHTML(html, { a4 = false } = {}) {
   window.addEventListener('afterprint', done);
   setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
 }
-export const printReceipt = (sale) => printHTML(receiptHTML(sale));
+export async function printReceipt(sale, opts = {}) {
+  try { if (await printDirect(sale, opts)) return; } catch (e) { toast(`Printer: ${String(e.message).replace(/\.$/, '')}. Using normal print.`, 'err'); }
+  printHTML(receiptHTML(sale, opts));
+}
 
 export function whatsappReceipt(sale, phone) {
   window.open(whatsappLink(phone || '', receiptText(sale)), '_blank');

@@ -4,6 +4,7 @@ import {
   productById, customerById, can, categories, catColor, isLow,
 } from './state.js';
 import { fiscalise } from './fiscal.js';
+import { printerConfig, openDrawer } from './printer.js';
 import { $, $$, esc, uid, toast, modal, confirmBox, promptBox, toCents, fmtNum, fmtTime, safeImg } from './util.js';
 import { PAYMENT_METHODS } from './templates.js';
 import { receiptHTML, printReceipt, whatsappReceipt, qtyStr } from './receipt.js';
@@ -563,7 +564,8 @@ export function showReceipt(sale, fresh = false) {
     </div>`}`, { wide: false, onClose: () => { const q = $('#sell-q'); if (q && matchMedia('(min-width: 900px)').matches) q.focus(); } });
   $('[data-print]', m.el).onclick = () => printReceipt(sale);
   $('[data-wa]', m.el).onclick = () => whatsappReceipt(sale, cust && cust.phone);
-  if (fresh && S.settings.autoPrint) printReceipt(sale);
+  if (fresh && S.settings.autoPrint) printReceipt(sale, { fresh: true });
+  else if (fresh && printerConfig().drawer && sale.payments.some((p) => p.method === 'cash')) openDrawer().catch(() => {});
   return m;
 }
 

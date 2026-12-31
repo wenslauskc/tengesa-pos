@@ -719,3 +719,10 @@ input[type=number] { -moz-appearance: textfield; }
 .vatdoc .vt th:first-child, .vatdoc .vt td:first-child { text-align: left; }
 .vatdoc .vt.sum { width: 60%; margin-left: auto; }
 .page-head .actions input[type="month"], .page-head .actions input[type="date"] { width: auto; min-height: 44px; }
+
+/* ---------------------------------------------------------------- PRINTER */
+.pr-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: .4rem 0 .9rem; }
+.pr-types .method { padding: .75rem .4rem; }
+.pr-types .method:disabled { opacity: .4; cursor: not-allowed; }
+#pr-card .btn-row { margin-top: .6rem; }
+@media (max-width: 560px) { .pr-types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
